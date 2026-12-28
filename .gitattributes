@@ -1,0 +1,16 @@
+.github/workflows/*.lock.yml linguist-generated=true
+# Protobuf fixtures must retain every wire byte across Windows checkouts.
+*.pb binary
+# So must the Cast root certificates and the Cast test chain.
+assets/cast/** binary
+src/testdata/cast/** binary
+# The shipped skins are checked against their sources byte for byte.
+assets/skins/** -text
+# WMP and Winamp both read these RGB triplets as DOS text.
+assets/skins/ribbon/viscolor.txt whitespace=cr-at-eol
+# The DLL source kit and release evidence are pinned by SHA-256.
+/tools/Rebuild-projectM.ps1 text eol=lf
+/native/pvr/PROVENANCE.json text eol=lf
+/tools/portable.txt text eol=lf
+/tools/installed.txt text eol=lf
+/tools/connexion.txt text eol=lf

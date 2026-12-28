@@ -1,0 +1,25 @@
+{
+  "repository": "https://github.com/powervr-graphics/Native_SDK",
+  "commit": "eadb2b7a7a5fc2432ead5ee64c6155e11764370c",
+  "license": "MIT",
+  "license_file": "powervr/LICENSE.md",
+  "files": {
+    "powervr/LICENSE.md": {
+      "source": "LICENSE.md",
+      "git_blob": "6410c3fc401e758fa9b457c00b93dd98b40c196d",
+      "sha256": "b1aea79afab593649ede742eccbb7feb74d216d52d120b99c4d349133871ba9f"
+    },
+    "powervr/PVRTDecompress.cpp": {
+      "source": "framework/PVRCore/texture/PVRTDecompress.cpp",
+      "git_blob": "a4588e5e167b1d4b8be5e5851bfbaab53e93207a",
+      "sha256": "74559c5a4b8161aafce1ebe984bf8060896feaa81276b614491dbee755d6e4c7"
+    },
+    "powervr/PVRTDecompress.h": {
+      "source": "framework/PVRCore/texture/PVRTDecompress.h",
+      "git_blob": "64ce1d6c4476fe7ddb59f84c9c7739d34d0c3f4e",
+      "sha256": "67123a36b99df380af76a65f3dfa3a7f368a153f5401b36a9ff1ed233cee6f5f"
+    }
+  },
+  "format_reference": "framework/PVRCore/textureio/FileDefinesPVR.h",
+  "projectm_revision": "ffb109857b9d31d71eef7df44f6e34b5a788e556"
+}

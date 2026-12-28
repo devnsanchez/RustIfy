@@ -1,0 +1,24 @@
+0,0,0 // background
+64,64,64 // grid
+30,215,96 // band 0
+29,206,92 // band 1
+28,198,88 // band 2
+26,189,84 // band 3
+25,181,81 // band 4
+24,172,77 // band 5
+23,163,73 // band 6
+22,155,69 // band 7
+20,146,65 // band 8
+19,138,61 // band 9
+18,129,57 // band 10
+17,120,53 // band 11
+16,112,50 // band 12
+14,103,46 // band 13
+13,95,42 // band 14
+12,86,38 // band 15
+255,255,255 // oscilloscope
+179,179,179 // oscilloscope
+179,179,179 // oscilloscope
+136,136,136 // oscilloscope
+136,136,136 // oscilloscope
+255,255,255 // peaks

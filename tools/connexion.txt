@@ -1,0 +1,25 @@
+Première connexion
+
+RustIfy est un client indépendant dérivé de Spotifast. Aucune inscription
+ni clé personnelle n’accompagne ce logiciel. Pour l’accès à votre bibliothèque,
+suivre le guide de connexion intégré et utiliser votre propre inscription
+Web API dans le tableau de bord de Spotify.
+
+https://developer.spotify.com/dashboard
+
+Enregistrer l’adresse de retour exacte ci-dessous.
+
+http://127.0.0.1:8989/login
+
+Copier le Client ID dans RustIfy. Ne jamais coller de secret client dans
+ce champ. Les autorisations de la bibliothèque et de la lecture peuvent
+être demandées séparément. La lecture locale nécessite Spotify Premium.
+Les conditions de Spotify et les droits des tiers restent applicables.
+https://developer.spotify.com/policy
+https://developer.spotify.com/terms
+
+Soloist est facultatif. Il est obtenu séparément chez Spotify. Chaque
+utilisateur doit créer sa propre clé. L’accès à LRCLIB peut entraîner
+l’envoi du titre, de l’artiste, de l’album et de la durée du morceau.
+Lire CONFIDENTIALITE.md avant la connexion pour connaître les données
+utilisées, les destinataires et les options de suppression.

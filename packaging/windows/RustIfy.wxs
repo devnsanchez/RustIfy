@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="RustIfy" Manufacturer="RustIfy" Language="1036" Codepage="1252"
+           Version="$(var.Version)" UpgradeCode="{CE765F48-FCF6-45F2-9634-D551586F0472}"
+           Scope="perUser">
+    <SummaryInformation Description="RustIfy pour Windows x64" Comments="Client indépendant issu de Spotifast" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="Une version plus récente de RustIfy est déjà installée." />
+    <Media Id="1" Cabinet="rustify.cab" EmbedCab="yes" CompressionLevel="mszip" />
+    <Icon Id="RustIfy.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="RustIfy.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="DefaultUIFont" Value="Body" />
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Id="CurrentBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR NOT WINDOWSBUILD OR WINDOWSBUILD &gt;= 10240"
+            Message="RustIfy nécessite Windows 10 ou une version ultérieure." />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="RustIfy x64" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="Menu" Guid="{A45063B4-3C2A-4E9D-8200-944736109988}">
+        <Shortcut Id="Start" Name="RustIfy (x64)" Target="[#RustIfyExe]" WorkingDirectory="INSTALLFOLDER"
+                  Icon="RustIfy.ico" Description="Ouvrir RustIfy" />
+        <RegistryValue Root="HKCU" Key="Software\RustIfy\WindowsX64" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <!-- Advertise the choice. Never overwrite the default protocol handler. -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Protocol" Guid="{CA0B373D-42C5-4748-A435-706A7B30FC6E}">
+        <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="RustIfy x64"
+                       Type="string" Value="Software\RustIfy\WindowsX64\Capabilities" KeyPath="yes" />
+        <RegistryKey Root="HKCU" Key="Software\RustIfy\WindowsX64\Capabilities">
+          <RegistryValue Name="ApplicationName" Type="string" Value="RustIfy" />
+          <RegistryValue Name="ApplicationDescription" Type="string" Value="Client de lecture indépendant pour Spotify" />
+          <RegistryValue Name="ApplicationIcon" Type="string" Value='"[#RustIfyExe]",0' />
+          <RegistryValue Key="URLAssociations" Name="spotify" Type="string" Value="RustIfy.x64.spotify" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\RustIfy.x64.spotify">
+          <RegistryValue Type="string" Value="URL:RustIfy" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value='"[#RustIfyExe]",0' />
+          <RegistryValue Key="shell\open\command" Type="string" Value='"[#RustIfyExe]" "%1"' />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Client" Title="RustIfy" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="Menu" />
+      <ComponentRef Id="Protocol" />
+    </Feature>
+    <UI>
+      <TextStyle Id="Body" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="Heading" FaceName="Segoe UI" Size="16" Bold="yes" />
+      <Dialog Id="InstallWelcome" Width="370" Height="230" Title="Installation de RustIfy">
+        <Control Id="Brand" Type="Text" X="18" Y="14" Width="330" Height="30" Text="{\Heading}RustIfy  [ProductVersion]" />
+        <Control Id="Info" Type="Text" X="18" Y="53" Width="330" Height="50"
+          Text="Le lecteur et les sources de ses bibliothèques seront installés pour votre compte Windows. Un raccourci RustIfy (x64) sera ajouté au menu Démarrer." />
+        <Control Id="Account" Type="Text" X="18" Y="105" Width="330" Height="47"
+          Text="Le profil et les autorisations du coffre Windows sont conservés. Fermez le lecteur avant de continuer." />
+        <Control Id="Review" Type="Text" X="18" Y="153" Width="330" Height="30"
+          Text="Client indépendant non signé. Consultez CONFIDENTIALITE.md avant la connexion." />
+        <Control Id="Line" Type="Line" X="0" Y="185" Width="370" Height="1" />
+        <Control Id="Proceed" Type="PushButton" X="194" Y="198" Width="74" Height="19" Text="Installer">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="276" Y="198" Width="74" Height="19" Text="Annuler" Cancel="yes" Default="yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="InstallWelcome" Before="ExecuteAction" Condition="NOT Installed AND NOT REMOVE" />
+      </InstallUISequence>
+    </UI>
+  </Package>
+</Wix>

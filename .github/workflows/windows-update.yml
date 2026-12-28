@@ -1,0 +1,61 @@
+name: Paquet Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+permissions:
+  contents: read
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'devnsanchez/RustIfy' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Préparer Rust stable MSVC
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
+          if ($LASTEXITCODE) { throw 'Rust indisponible' }
+          'RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc' >> $env:GITHUB_ENV
+      - name: Construire et vérifier le MSI
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tools/Build-MSI.ps1
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Publier le MSI, la notice et les empreintes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "v$env:VERSION"
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/commits/main" --jq .sha
+          if ($LASTEXITCODE) { throw 'Vérification de la branche impossible' }
+          if ($head -ne $env:GITHUB_SHA) { Write-Host 'Révision remplacée sur main.'; exit 0 }
+          $published = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name'
+          if ($LASTEXITCODE) { throw 'Vérification des versions publiées impossible' }
+          foreach ($previous in $published) {
+            if ($previous -cmatch '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -ge [version]$env:VERSION) {
+              Write-Host 'Une version identique ou supérieure existe.'
+              exit 0
+            }
+          }
+          $msi = "target/installer/RustIfy-$tag-x86_64-pc-windows-msvc.msi"
+          $notes = "MSI Windows x64 par utilisateur, non signé. Utilisez RustApps ou le MSI. Consultez CONFIDENTIALITE.md avant de connecter votre compte. Client indépendant, aucun identifiant Spotify ni composant Soloist inclus."
+          gh release create $tag $msi target/installer/checksums.txt target/installer/CONFIDENTIALITE.md --target $env:GITHUB_SHA --latest --title "RustIfy $env:VERSION · Windows x64" --notes $notes
+          if ($LASTEXITCODE) { throw 'Publication interrompue' }

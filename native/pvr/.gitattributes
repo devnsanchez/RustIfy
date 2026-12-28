@@ -1,0 +1,7 @@
+# The pristine upstream files are verified against Git blobs and SHA-256.
+*.h text eol=lf
+*.cpp text eol=lf
+*.py text eol=lf
+powervr/* -text
+# Keep the final blank line in the original MIT notice, matching its Git blob.
+powervr/LICENSE.md whitespace=-blank-at-eof

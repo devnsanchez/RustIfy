@@ -1,0 +1,13 @@
+RustIfy pour Windows x64 • Installation par utilisateur
+
+Ce MSI est fourni sans signature numérique. Il installe RustIfy pour le compte
+Windows courant, dans son dossier local Programs\RustIfy x64. Le raccourci
+du menu Démarrer s’appelle RustIfy (x64). Le programme ne se lance pas
+automatiquement à la fin de l’installation. Windows permet de retirer cette
+édition depuis les applications installées. Le profil de lecture est conservé.
+
+Le profil du lecteur, ses réglages et ses autorisations sont réutilisés. Ne pas utiliser deux copies en même temps. Les réglages
+modifiés dans un client peuvent affecter l’autre. Pour deux profils séparés,
+utiliser des comptes Windows distincts. Le fichier spotifast-installer.txt
+identifie le mode installé. Le choix du lecteur pour les liens Spotify
+reste sous votre contrôle dans les paramètres des applications par défaut.
