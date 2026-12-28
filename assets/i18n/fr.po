@@ -1572,7 +1572,7 @@ msgstr "Lecture sans blanc"
 
 #: src/ui/settings.rs:759
 msgid "Keep music playing when the window closes"
-msgstr "Continuer la lecture à la fermeture de la fenêtre"
+msgstr "Fermer dans la zone de notification"
 
 #: src/ui/settings.rs:760
 msgid "Audio cache"
@@ -1592,7 +1592,7 @@ msgstr "Afficher dans le Dock"
 
 #: src/ui/settings.rs:764
 msgid "Start with your computer"
-msgstr "Démarrer avec l’ordinateur"
+msgstr "Démarrer avec Windows"
 
 #. Translators: {status} is a playback state such as Ready or Not set up.
 #: src/ui/settings.rs:778
@@ -1632,7 +1632,7 @@ msgstr "Lit les titres sans silence entre eux."
 msgid ""
 "RustIfy hides to the system tray. Quit from the tray menu or with Ctrl+Q."
 msgstr ""
-"RustIfy se réduit dans la zone de notification. Quittez depuis son menu ou "
+"La lecture continue en arrière-plan. Quittez depuis le menu de l’icône ou "
 "avec Ctrl+Q."
 
 #: src/ui/settings.rs:811
@@ -2279,9 +2279,9 @@ msgid "Update automatically"
 msgstr "Mettre à jour automatiquement"
 
 #: src/ui/settings.rs:2463
-msgid "Checks GitHub once a day. No personal data is sent."
+msgid "Checks GitHub every six hours. No personal data is sent."
 msgstr ""
-"Consulte GitHub une fois par jour. Aucune donnée personnelle n’est envoyée."
+"Consulte GitHub toutes les six heures. Aucune donnée personnelle n’est envoyée."
 
 #: src/ui/settings.rs:2470
 msgid ""
@@ -2362,8 +2362,8 @@ msgid ""
 "Starting in the tray needs Keep music playing when the window closes. Until "
 "then, the window opens."
 msgstr ""
-"Démarrer dans la zone de notification nécessite « Continuer la lecture à la "
-"fermeture de la fenêtre ». D’ici là, la fenêtre s’ouvre."
+"Pour démarrer sans fenêtre, activez « Fermer dans la zone de notification ». "
+"Sinon, la fenêtre s’ouvre."
 
 #: src/ui/settings.rs:2668
 msgid "Open RustIfy when you log in, with its window or in the menu bar."
@@ -4508,3 +4508,11 @@ msgstr ""
 
 #~ msgid "min"
 #~ msgstr "min"
+
+#: src/app.rs:1538
+msgid "Show or hide RustIfy"
+msgstr "Afficher ou masquer RustIfy"
+
+#: src/app.rs:1539
+msgid "Open main window"
+msgstr "Ouvrir la fenêtre principale"

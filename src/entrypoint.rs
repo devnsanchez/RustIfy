@@ -740,6 +740,8 @@ pub(crate) fn run() -> eframe::Result<()> {
                 recovery_checked: false,
                 #[cfg(windows)]
                 thumbbar,
+                #[cfg(all(windows, feature = "milkdrop"))]
+                title_colors: None,
                 #[cfg(feature = "demo")]
                 shot: creator_shot.clone(),
                 #[cfg(feature = "demo")]
@@ -1355,6 +1357,8 @@ struct Shell {
     recovery_checked: bool,
     #[cfg(windows)]
     thumbbar: rustify::thumbbar::ThumbBar,
+    #[cfg(all(windows, feature = "milkdrop"))]
+    title_colors: Option<[egui::Color32; 3]>,
     /// A pending `--demo-shot` capture, if this is a screenshot run.
     #[cfg(feature = "demo")]
     shot: Option<Shot>,
@@ -1409,6 +1413,23 @@ impl Shell {
             }
         }
         app.background_frame(ctx);
+        // The Windows package includes winit through MilkDrop. Only update
+        // this shell's native caption when the effective palette changes.
+        #[cfg(all(windows, feature = "milkdrop"))]
+        if !app.settings.winamp_window && !fastframe_titlebar::enabled() {
+            use winit::platform::windows::{Color, WindowExtWindows};
+            let palette = app.palette;
+            let colors = [palette.chrome(), palette.text, palette.outline];
+            if self.title_colors != Some(colors)
+                && let Some(window) = frame.winit_window()
+            {
+                let [title, text, line] = colors.map(|c| Color::from_rgb(c.r(), c.g(), c.b()));
+                window.set_title_background_color(Some(title));
+                window.set_title_text_color(text);
+                window.set_border_color(Some(line));
+                self.title_colors = Some(colors);
+            }
+        }
         #[cfg(windows)]
         self.thumbbar
             .sync(app.thumb_state(ctx.system_theme() != Some(egui::Theme::Light)));

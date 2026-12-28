@@ -46,17 +46,17 @@ impl Palette {
             panel: Color32::from_rgb(0x19, 0x1d, 0x23),
             surface: Color32::from_rgb(0x24, 0x2a, 0x32),
             surface_hover: Color32::from_rgb(0x30, 0x37, 0x40),
-            surface_active: Color32::from_rgb(0x36, 0x45, 0x59),
+            surface_active: Color32::from_rgb(0x28, 0x32, 0x3c),
             outline: Color32::from_rgb(0x30, 0x37, 0x40),
             text: Color32::from_rgb(0xf2, 0xf5, 0xf8),
             secondary: Color32::from_rgb(0xaa, 0xb5, 0xc2),
             dim: Color32::from_rgb(0x9f, 0xaf, 0xbe),
-            accent: Color32::from_rgb(0x1e, 0xd7, 0x60),
-            accent_hover: Color32::from_rgb(0x3b, 0xe4, 0x77),
+            accent: Color32::from_rgb(0x92, 0xc8, 0xf6),
+            accent_hover: Color32::from_rgb(0xc8, 0xe5, 0xff),
             on_accent: Color32::from_rgb(0x10, 0x1b, 0x25),
             danger: Color32::from_rgb(0xff, 0x9d, 0x9f),
             warning: Color32::from_rgb(0xff, 0xd1, 0x80),
-            overlay: Color32::from_rgb(0x24, 0x2a, 0x32),
+            overlay: Color32::from_rgb(0x19, 0x1d, 0x23),
             shadow: Color32::from_black_alpha(140),
             tint: Color32::TRANSPARENT,
         }
@@ -69,13 +69,13 @@ impl Palette {
             panel: Color32::from_rgb(0xff, 0xff, 0xff),
             surface: Color32::from_rgb(0xe6, 0xeb, 0xf0),
             surface_hover: Color32::from_rgb(0xdd, 0xe4, 0xeb),
-            surface_active: Color32::from_rgb(0xd3, 0xda, 0xe0),
+            surface_active: Color32::from_rgb(0xe3, 0xeb, 0xf1),
             outline: Color32::from_rgb(0xd3, 0xda, 0xe0),
             text: Color32::from_rgb(0x18, 0x22, 0x2c),
             secondary: Color32::from_rgb(0x50, 0x5f, 0x6f),
             dim: Color32::from_rgb(0x55, 0x64, 0x75),
-            accent: Color32::from_rgb(0x00, 0x78, 0x32),
-            accent_hover: Color32::from_rgb(0x00, 0x63, 0x29),
+            accent: Color32::from_rgb(0x18, 0x5a, 0x8d),
+            accent_hover: Color32::from_rgb(0x11, 0x45, 0x74),
             on_accent: Color32::WHITE,
             danger: Color32::from_rgb(0xa1, 0x1d, 0x34),
             warning: Color32::from_rgb(0x82, 0x48, 0x00),
@@ -88,7 +88,7 @@ impl Palette {
     /// The backdrop behind the panes, navigation and playback controls.
     /// Keep a file theme's panel colour, even when it uses a dark base.
     pub fn chrome(&self) -> Color32 {
-        if *self == Self::dark() {
+        if *self == Self::dark() || *self == Self::light() {
             self.window
         } else {
             self.panel
@@ -1328,11 +1328,11 @@ pub(crate) mod tests {
         assert_eq!(palette.chrome(), palette.window);
         assert_eq!(palette.window, Color32::from_rgb(17, 20, 25));
         assert_eq!(palette.panel, Color32::from_rgb(25, 29, 35));
-        assert_eq!(palette.accent, Color32::from_rgb(30, 215, 96));
+        assert_eq!(palette.accent, Color32::from_rgb(146, 200, 246));
         assert_eq!(palette.on_accent, Color32::from_rgb(16, 27, 37));
         palette.panel = Color32::from_rgb(25, 30, 40);
         assert_eq!(palette.chrome(), palette.panel);
-        assert_eq!(Palette::light().chrome(), Palette::light().panel);
+        assert_eq!(Palette::light().chrome(), Palette::light().window);
     }
 
     /// The play disc's hover follows the palette's text (#1426): the

@@ -67,6 +67,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             soloist::onboarding(app, ui);
         }
         keep_room_for_panels(app, ctx);
+        update::show(app, ctx);
         toasts(app, ctx, 20.0);
         caption_buttons(ui, &app.palette, app.locale);
         fastframe_titlebar::resize(ui);
@@ -122,7 +123,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // The same overlays the immersive branch draws. Both call this one
     // function, so neither can be missing an overlay the other has.
     modals(app, ctx);
-    update::show(app, ctx);
     widgets::drag_ghost(ctx, &app.palette, app.locale);
     toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
     caption_buttons(ui, &app.palette, app.locale);
@@ -138,6 +138,7 @@ pub(crate) fn modals(app: &mut App, ctx: &Context) {
     // `dialogs::show` steps aside for the palette, which draws its own modal.
     dialogs::show(app, ctx);
     palette::show(app, ctx);
+    update::show(app, ctx);
 }
 
 /// Prefer room for the panels and page without demanding a window wider

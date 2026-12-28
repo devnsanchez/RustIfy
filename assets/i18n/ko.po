@@ -2214,8 +2214,8 @@ msgid "Update automatically"
 msgstr "자동으로 업데이트"
 
 #: src/ui/settings.rs:2463
-msgid "Checks GitHub once a day. No personal data is sent."
-msgstr "하루에 한 번 GitHub를 확인합니다. 개인 정보는 전송되지 않습니다."
+msgid "Checks GitHub every six hours. No personal data is sent."
+msgstr "6시간마다 GitHub를 확인합니다. 개인 정보는 전송되지 않습니다."
 
 #: src/ui/settings.rs:2470
 msgid ""
@@ -4389,3 +4389,11 @@ msgstr ""
 
 #~ msgid "min"
 #~ msgstr "분"
+
+#: src/app.rs:1538
+msgid "Show or hide RustIfy"
+msgstr "RustIfy 표시 또는 숨기기"
+
+#: src/app.rs:1539
+msgid "Open main window"
+msgstr "기본 창 열기"

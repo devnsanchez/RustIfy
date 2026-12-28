@@ -2267,9 +2267,9 @@ msgid "Update automatically"
 msgstr "Aggiorna automaticamente"
 
 #: src/ui/settings.rs:2463
-msgid "Checks GitHub once a day. No personal data is sent."
+msgid "Checks GitHub every six hours. No personal data is sent."
 msgstr ""
-"Controlla GitHub una volta al giorno. Non viene inviato alcun dato personale."
+"Controlla GitHub ogni sei ore. Non viene inviato alcun dato personale."
 
 #: src/ui/settings.rs:2470
 msgid ""
@@ -4476,3 +4476,11 @@ msgstr ""
 
 #~ msgid "min"
 #~ msgstr "min"
+
+#: src/app.rs:1538
+msgid "Show or hide RustIfy"
+msgstr "Mostra o nascondi RustIfy"
+
+#: src/app.rs:1539
+msgid "Open main window"
+msgstr "Apri la finestra principale"

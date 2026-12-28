@@ -6,9 +6,18 @@ RustIfy est un client de bureau indépendant pour Windows x64, dérivé de [Spot
 
 L’accueil réunit la recherche, la bibliothèque et les lectures récentes. Le lecteur prend en charge les playlists, la file d’attente, Spotify Connect, les paroles et les visualisations MilkDrop. Certaines fonctions dépendent de la disponibilité des services et des droits du compte.
 
+## Fenêtre et démarrage sous Windows
+
+Les thèmes intégrés clair et sombre utilisent la palette commune de la suite. La barre de titre native suit ces couleurs sur les versions compatibles de Windows. Le logo vert, les pochettes, les visualisations et vos thèmes personnalisés sont conservés.
+
+Dans **Paramètres**, recherchez « Windows » ou « zone de notification ». Les deux choix sont indépendants.
+
+- **Fermer dans la zone de notification** garde la lecture active après la fermeture. Le menu de l’icône près de l’horloge permet de rouvrir le lecteur ou de le quitter avec **Quitter**.
+- **Démarrer avec Windows** propose un démarrage avec la fenêtre ou dans la zone de notification. Pour démarrer sans fenêtre, activez aussi la fermeture dans la zone de notification. Si l’icône est indisponible, la fenêtre reste accessible.
+
 ## Mises à jour
 
-Dans **Paramètres → Mises à jour → Mettre à jour**, la recherche manuelle interroge les [versions de RustIfy](https://github.com/devnsanchez/RustIfy/releases). La recherche quotidienne est facultative et reste silencieuse si aucune version plus récente n’est disponible. Elle ne s’appuie pas sur les versions de Spotifast.
+Dans **Paramètres → Mises à jour → Mettre à jour**, la recherche manuelle interroge les [versions de RustIfy](https://github.com/devnsanchez/RustIfy/releases). La recherche automatique est activée par défaut. Elle s’effectue au démarrage puis toutes les six heures, y compris si le lecteur reste près de l’horloge. Elle attend une connexion utilisable sur un réseau non limité. Une notification dans le lecteur signale une nouvelle version. L’offre reste accessible dans le menu et l’infobulle de l’icône. Si RustIfy est à jour, la recherche automatique reste silencieuse.
 
 Le lecteur recherche une version stable au format `vX.Y.Z`, son paquet `RustIfy-vX.Y.Z-x86_64-pc-windows-msvc.msi` et le fichier `checksums.txt`. Il propose de télécharger une version disponible sur demande. L’assistant RustPilot compatible, lorsqu’il est installé, assure ses propres vérifications et demande confirmation. Sinon, le lecteur renvoie vers la page GitHub de la version.
 

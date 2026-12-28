@@ -1329,6 +1329,8 @@ pub struct App {
     last_update_check: Option<Instant>,
     pub update_checking: bool,
     pub show_update: bool,
+    /// Replay the notice once when a window returns from the tray.
+    update_notice_pending: bool,
     pub update_download: crate::updates::DownloadState,
     pub update_source: crate::updates::Source,
     /// Whether this copy can install [`App::update`], from the check that
@@ -1365,6 +1367,7 @@ fn media_app() -> fastframe_now_playing::App {
 
 const TRAY_SHOW: &str = "show";
 const TRAY_MAIN_WINDOW: &str = "main-window";
+const TRAY_UPDATE: &str = "update";
 const TRAY_PLAY_PAUSE: &str = "play-pause";
 const TRAY_NEXT: &str = "next";
 const TRAY_PREVIOUS: &str = "previous";
@@ -1490,8 +1493,12 @@ const REMOTE_VOLUME_WINDOW: Duration = Duration::from_secs(30);
 const REMOTE_VOLUME_REFUSED_PAUSE: Duration = Duration::from_secs(30);
 
 /// The tray menu's Play or Pause entry, for what is playing.
-fn play_pause_label(playing: bool) -> &'static str {
-    if playing { "Pause" } else { "Play" }
+fn play_pause_label(locale: Locale, playing: bool) -> Cow<'static, str> {
+    if playing {
+        gettext(locale, "Pause")
+    } else {
+        gettext(locale, "Play")
+    }
 }
 
 /// macOS: whether the Dock shows RustIfy. Settings can take it out, but
@@ -1520,7 +1527,7 @@ fn tray_icon_colour(choice: crate::settings::TrayIcon) -> fastframe_tray::IconCo
 
 /// The tray item: RustIfy's icon, and a menu that shows or hides the
 /// window, controls playback and quits.
-fn tray_config() -> fastframe_tray::Config {
+fn tray_config(locale: Locale) -> fastframe_tray::Config {
     use fastframe_tray::MenuItem;
     fastframe_tray::Config {
         id: "rustify",
@@ -1529,14 +1536,15 @@ fn tray_config() -> fastframe_tray::Config {
         template_icon: Some(util::tray_template_rgba),
         themed_icon: true,
         menu: vec![
-            MenuItem::action(TRAY_SHOW, "Show or hide RustIfy"),
-            MenuItem::action(TRAY_MAIN_WINDOW, "Open main window"),
+            MenuItem::action(TRAY_SHOW, gettext(locale, "Show or hide RustIfy")),
+            MenuItem::action(TRAY_MAIN_WINDOW, gettext(locale, "Open main window")),
+            MenuItem::action(TRAY_UPDATE, "RustIfy").visible(false),
             MenuItem::Separator,
-            MenuItem::action(TRAY_PLAY_PAUSE, play_pause_label(false)),
-            MenuItem::action(TRAY_NEXT, "Next"),
-            MenuItem::action(TRAY_PREVIOUS, "Previous"),
+            MenuItem::action(TRAY_PLAY_PAUSE, play_pause_label(locale, false)),
+            MenuItem::action(TRAY_NEXT, gettext(locale, "Next")),
+            MenuItem::action(TRAY_PREVIOUS, gettext(locale, "Previous")),
             MenuItem::Separator,
-            MenuItem::action(TRAY_QUIT, "Quit"),
+            MenuItem::action(TRAY_QUIT, gettext(locale, "Quit")),
         ],
     }
 }
@@ -1635,7 +1643,7 @@ impl App {
         let wake = waker.clone();
         let mut tray = options
             .tray
-            .then(|| fastframe_tray::Tray::spawn(tray_config(), move || wake.wake()))
+            .then(|| fastframe_tray::Tray::spawn(tray_config(locale), move || wake.wake()))
             .flatten();
         if let Some(tray) = &mut tray {
             tray.set_icon_colour(tray_icon_colour(settings.tray_icon));
@@ -2023,6 +2031,7 @@ impl App {
             last_update_check: None,
             update_checking: false,
             show_update: false,
+            update_notice_pending: false,
             update_download: crate::updates::DownloadState::Idle,
             update_source: crate::updates::Source::default(),
             update_support: None,
@@ -2077,6 +2086,7 @@ impl App {
         self.hide_intent = false;
         self.wants_show = false;
         self.switch_intent = false;
+        self.show_pending_update_notice();
         // A window is here, so a hidden start's wait for a panel is over.
         self.tray_wait = None;
         self.winamp_level_reassert = 0;
@@ -3594,6 +3604,37 @@ impl App {
         self.handle_backend_events(events);
     }
 
+    fn update_message(&self) -> Option<String> {
+        self.update.as_ref().map(|notice| {
+            gettext(self.locale, "RustIfy {version} is available")
+                .replace("{version}", &notice.version)
+        })
+    }
+
+    fn sync_tray_update(&mut self) {
+        let message = self.update_message();
+        if let Some(tray) = &mut self.tray {
+            if let Some(label) = message {
+                tray.set_label(TRAY_UPDATE, &label);
+                tray.set_visible(TRAY_UPDATE, true);
+                tray.set_tooltip(label);
+            } else {
+                tray.set_visible(TRAY_UPDATE, false);
+                tray.set_tooltip("RustIfy");
+            }
+        }
+    }
+
+    fn show_pending_update_notice(&mut self) {
+        if !self.window_hidden
+            && std::mem::take(&mut self.update_notice_pending)
+            && !self.show_update
+            && let Some(message) = self.update_message()
+        {
+            self.toast(message);
+        }
+    }
+
     fn handle_backend_events(&mut self, events: Vec<Event>) {
         for event in events {
             // Offline, as in demo mode, disk-only audio clearing, colours
@@ -3985,19 +4026,16 @@ impl App {
                     self.update_checking = false;
                     match result {
                         Ok(Some(notice)) => {
-                            if manual || self.update.as_ref() != Some(&notice) {
-                                self.toast(
-                                    // Translators: {version} is a version number such as 1.4.0.
-                                    gettext(self.locale, "RustIfy {version} is available")
-                                        .replace("{version}", &notice.version.to_string()),
-                                );
-                            }
-                            // Whether it can be downloaded follows in
-                            // UpdateSupport, from the same check.
+                            self.update_notice_pending |=
+                                manual || self.update.as_ref() != Some(&notice);
                             self.update = Some(notice);
+                            self.sync_tray_update();
+                            self.show_pending_update_notice();
                         }
                         Ok(None) => {
                             self.update = None;
+                            self.update_notice_pending = false;
+                            self.sync_tray_update();
                             if manual {
                                 self.toast(gettext(self.locale, "RustIfy is up to date"));
                             } else {
@@ -6754,7 +6792,10 @@ impl App {
                         Action::HideWindow
                     }
                 }
-                Event::Menu(TRAY_MAIN_WINDOW) => {
+                Event::Menu(id @ (TRAY_MAIN_WINDOW | TRAY_UPDATE)) => {
+                    if id == TRAY_UPDATE && self.update.is_some() {
+                        self.actions.push(Action::ShowUpdate);
+                    }
                     if !self.settings.winamp_window {
                         Action::ShowWindow
                     } else if self.window_hidden {
@@ -7102,7 +7143,7 @@ impl App {
             && self.tray_playing != playing
         {
             self.tray_playing = playing;
-            tray.set_label(TRAY_PLAY_PAUSE, play_pause_label(playing));
+            tray.set_label(TRAY_PLAY_PAUSE, play_pause_label(self.locale, playing));
         }
         if let Some(tray) = &mut self.tray {
             // Changes the item only when the setting did.
@@ -16988,6 +17029,18 @@ impl App {
             Action::SetLanguage(choice) => {
                 self.settings.language = choice;
                 self.locale = choice.resolve();
+                if let Some(tray) = &mut self.tray {
+                    for item in tray_config(self.locale).menu {
+                        if let fastframe_tray::MenuItem::Action { id, label, .. } = item {
+                            tray.set_label(id, label);
+                        }
+                    }
+                    tray.set_label(
+                        TRAY_PLAY_PAUSE,
+                        play_pause_label(self.locale, self.tray_playing),
+                    );
+                }
+                self.sync_tray_update();
                 self.mark_settings_dirty();
                 ctx.request_repaint();
             }
@@ -34153,7 +34206,13 @@ mod tests {
         app.eviction_owed = false;
         app.settings.check_for_updates = true;
         app.last_update_check = None;
-        assert_eq!(app.next_pass(), None, "no update deadline in RustIfy");
+        if crate::suite_update::AVAILABLE {
+            near(&app, super::OVERDUE_RETRY);
+            app.last_update_check = Some(Instant::now());
+            near(&app, crate::updates::CHECK_INTERVAL);
+        } else {
+            assert_eq!(app.next_pass(), None);
+        }
         app.update_checking = true;
         assert_eq!(app.next_pass(), None, "a check on its way wakes the app");
         app.update_checking = false;
@@ -39950,6 +40009,55 @@ mod tests {
             !app.table_rows.contains_key(&Page::Playlist("pl0".into())),
             "its table-row copy must go with it"
         );
+    }
+
+    #[test]
+    fn tray_offers_reopen_and_quit_without_an_update_at_startup() {
+        let menu = super::tray_config(crate::i18n::Locale::French).menu;
+        let item = |name| {
+            menu.iter().find_map(|item| match item {
+                fastframe_tray::MenuItem::Action {
+                    id, label, visible, ..
+                } if *id == name => Some((label.as_str(), *visible)),
+                _ => None,
+            })
+        };
+        assert_eq!(item(super::TRAY_QUIT), Some(("Quitter", true)));
+        assert_eq!(
+            item(super::TRAY_MAIN_WINDOW),
+            Some(("Ouvrir la fenêtre principale", true))
+        );
+        assert_eq!(item(super::TRAY_UPDATE), Some(("RustIfy", false)));
+    }
+
+    #[test]
+    fn rustify_only_notifies_once_per_available_version() {
+        let mut app = headless_app();
+        let reply = |version: Option<&str>| Event::UpdateChecked {
+            manual: false,
+            result: Ok(version.map(|version| crate::updates::Release {
+                version: version.into(),
+                url: format!("https://github.com/devnsanchez/RustIfy/releases/tag/v{version}"),
+                published_at: None,
+            })),
+        };
+        app.handle_backend_events(vec![reply(None)]);
+        assert!(app.toasts.is_empty());
+        app.handle_backend_events(vec![reply(Some("1.2.3")), reply(Some("1.2.3"))]);
+        assert_eq!(app.toasts.len(), 1);
+        assert!(app.toasts[0].message.contains("1.2.3"));
+        app.window_hidden = true;
+        app.handle_backend_events(vec![reply(Some("1.2.4"))]);
+        assert_eq!(app.toasts.len(), 1);
+        assert!(app.update_notice_pending);
+        app.window_hidden = false;
+        app.show_pending_update_notice();
+        app.show_pending_update_notice();
+        assert_eq!(app.toasts.len(), 2);
+        assert!(!app.show_update);
+        app.handle_backend_events(vec![reply(None)]);
+        assert!(app.update.is_none());
+        assert_eq!(app.toasts.len(), 2);
     }
 
     #[test]

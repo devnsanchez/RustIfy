@@ -368,7 +368,7 @@ pub struct Settings {
     /// macOS: keep RustIfy in the Dock and Cmd-Tab. Off makes it a
     /// menu-bar app, whose menu-bar icon is the way back (#837).
     pub mac_show_in_dock: bool,
-    /// Ask GitHub once a day whether a newer release exists.
+    /// Check GitHub on startup and every six hours for a newer release.
     pub check_for_updates: bool,
     /// A newer release on the same major version downloads in the
     /// background and installs at the next start (fastframe-update's
@@ -1646,10 +1646,10 @@ mod tests {
             proxy_password: " dummy-private-password\n".into(),
             ..Default::default()
         };
-        let password = original.proxy_password_record().unwrap().unwrap();
+        let saved = original.proxy_password_record().unwrap().unwrap();
         let mut restored = original.clone();
         restored.proxy_password.clear();
-        assert!(restored.restore_proxy_password(&password));
+        assert!(restored.restore_proxy_password(&saved));
         assert_eq!(restored.proxy_password, original.proxy_password);
         for (host, port, username) in [
             ("other.invalid", "8080", "dummy-user"),
@@ -1663,7 +1663,7 @@ mod tests {
                 ..restored.clone()
             };
             changed.proxy_password.clear();
-            assert!(!changed.restore_proxy_password(&password));
+            assert!(!changed.restore_proxy_password(&saved));
             assert!(changed.proxy_password.is_empty());
         }
         assert!(

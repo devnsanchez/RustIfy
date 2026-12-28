@@ -2452,7 +2452,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             automatic.clone(),
             gettext(
                 locale,
-                "Checks GitHub once a day. No personal data is sent.",
+                "Checks GitHub every six hours. No personal data is sent.",
             ),
         ),
         RowText::new(

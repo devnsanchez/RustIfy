@@ -1461,7 +1461,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                         ui.painter().rect_filled(
                             rect,
                             CornerRadius::same(6),
-                            palette.surface_hover,
+                            palette.surface_active,
+                        );
+                        // Reserve the existing left padding for the suite marker.
+                        let y = rect.center().y - if compact { 0.0 } else { 9.0 };
+                        ui.painter().rect_filled(
+                            Rect::from_center_size(pos2(rect.left() + 3.0, y), vec2(2.0, 14.0)),
+                            1.0,
+                            palette.accent,
                         );
                     } else if response.hovered() {
                         ui.painter().rect_filled(
@@ -1554,7 +1561,11 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             text_right,
                             rect.center().y,
                             &entry.name,
-                            theme::medium(13.5),
+                            if active {
+                                theme::semibold(13.5)
+                            } else {
+                                theme::medium(13.5)
+                            },
                             name_color,
                         );
                     } else {
@@ -1595,7 +1606,11 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             text_right,
                             rect.center().y - 9.0,
                             &entry.name,
-                            theme::medium(15.0),
+                            if active {
+                                theme::semibold(15.0)
+                            } else {
+                                theme::medium(15.0)
+                            },
                             name_color,
                         );
                         crate::bidi::paint_line(
@@ -1819,7 +1834,7 @@ fn library_grid(
                                 ui.painter().rect_filled(
                                     rect,
                                     CornerRadius::same(6),
-                                    palette.surface,
+                                    palette.surface_active,
                                 );
                             } else if response.hovered() {
                                 ui.painter().rect_filled(

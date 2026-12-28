@@ -2154,7 +2154,7 @@ msgid "Update automatically"
 msgstr ""
 
 #: src/ui/settings.rs:2463
-msgid "Checks GitHub once a day. No personal data is sent."
+msgid "Checks GitHub every six hours. No personal data is sent."
 msgstr ""
 
 #: src/ui/settings.rs:2470
@@ -4245,4 +4245,12 @@ msgid ""
 "RustIfy needs a graphics driver with OpenGL 2.0 or newer, and this PC or "
 "virtual machine does not provide one. Install the graphics driver, or turn "
 "on GPU acceleration for the virtual machine. Open {url} to read more?"
+msgstr ""
+
+#: src/app.rs:1538
+msgid "Show or hide RustIfy"
+msgstr ""
+
+#: src/app.rs:1539
+msgid "Open main window"
 msgstr ""

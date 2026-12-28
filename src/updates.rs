@@ -3,12 +3,14 @@
 
 pub use fastframe_update::policy::{self, Offer};
 pub use fastframe_update::{
-    CHECK_INTERVAL, DownloadState, Installation, Kind, Manager, Prepared, Release, Source,
-    Unsupported, Updater,
+    DownloadState, Installation, Kind, Manager, Prepared, Release, Source, Unsupported, Updater,
 };
 use fastframe_update::{MacConfig, ManagedUpdate, ReqwestTransport, UpdateConfig};
 use std::path::Path;
 use std::sync::Mutex;
+
+/// GitHub Releases is checked at startup, then every six hours, including in the tray.
+pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
 
 /// The version this build is.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
