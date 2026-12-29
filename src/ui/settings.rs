@@ -353,6 +353,63 @@ fn skin_part(
     ui.add_space(14.0);
 }
 
+/// Available even when the account can no longer sign in. The confirmation
+/// expires, and cannot be triggered by an accidental double click.
+pub(super) fn erase_profile_button(app: &mut App, ui: &mut egui::Ui, login: bool) {
+    let fr = app.locale == crate::i18n::Locale::French;
+    let palette = app.palette;
+    let id = ui.unique_id().with("rustify-forget-profile");
+    let now = ui.input(|input| input.time);
+    let at = ui
+        .data(|data| data.get_temp::<f64>(id))
+        .filter(|at| now - at < 20.0);
+    if app.erasing_profile {
+        ui.label(if fr {
+            "Effacement en cours…"
+        } else {
+            "Erasing local data…"
+        });
+        return;
+    }
+    if let Some(at) = at {
+        ui.vertical(|ui| {
+            if login {
+                ui.label(if fr {
+                    "Effacer les autorisations, les réglages, l’historique et les caches locaux partagés avec Spotifast ? Les fichiers musicaux et playlists Spotify restent intacts."
+                } else {
+                    "Erase local credentials, settings, history and caches shared with Spotifast? Music files and Spotify playlists remain untouched."
+                });
+            }
+            if ui.add_enabled_ui(now - at >= 0.6, |ui| {
+                theme::soft_button(ui, &palette, Some(Icon::Trash), if fr { "Confirmer et quitter" } else { "Confirm and quit" }, false)
+            }).inner.clicked() {
+                ui.data_mut(|data| data.remove_temp::<f64>(id));
+                app.actions.push(Action::EraseLocalProfile);
+            }
+            if theme::link(ui, if fr { "Annuler" } else { "Cancel" }, theme::regular(13.0), palette.secondary).clicked() {
+                ui.data_mut(|data| data.remove_temp::<f64>(id));
+            }
+        });
+    } else if theme::link(
+        ui,
+        if fr {
+            "Effacer le profil local…"
+        } else {
+            "Erase local profile…"
+        },
+        theme::regular(13.0),
+        palette.secondary,
+    )
+    .clicked()
+    {
+        ui.data_mut(|data| data.insert_temp(id, now));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(650));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(20));
+    }
+}
+
 fn section(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -667,7 +724,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if response.changed() {
                     let trimmed = client_id.trim().to_string();
-                    if trimmed.is_empty() {
+                    if !crate::auth::looks_like_client_id(&trimmed) {
                         ui.data_mut(|data| data.insert_temp(draft_id, client_id.clone()));
                     } else {
                         ui.data_mut(|data| data.remove_temp::<String>(draft_id));
@@ -687,7 +744,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
             if in_use {
                 filtered_row(ui, &palette, &needle, &account, &account_rows[2], |_| {});
-            } else if wanted.is_some() {
+            } else if wanted.is_some() && crate::auth::looks_like_client_id(client_id.trim()) {
                 filtered_row(ui, &palette, &needle, &account, &account_rows[3], |ui| {
                     if theme::pill_button(ui, &palette, &gettext(locale, "Authorize"), true)
                         .clicked()
@@ -2349,6 +2406,52 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             }
+        });
+    }
+
+    let fr = locale == crate::i18n::Locale::French;
+    let privacy = if fr { "Confidentialité" } else { "Privacy" };
+    let privacy_rows = [
+        RowText::new(
+            if fr {
+                "Paroles via LRCLIB"
+            } else {
+                "Lyrics from LRCLIB"
+            },
+            if fr {
+                "Si les paroles manquent, autoriser l’envoi à LRCLIB du titre, de l’artiste, de l’album et de la durée, y compris pour les fichiers locaux. Désactivé par défaut."
+            } else {
+                "Allow LRCLIB to receive title, artist, album and duration when lyrics are missing, including for local files. Off by default."
+            },
+        ),
+        RowText::new(
+            if fr {
+                "Effacer le profil local"
+            } else {
+                "Erase local profile"
+            },
+            if fr {
+                "Déconnecte ce PC et efface les autorisations locales, les réglages, l’historique et les caches partagés avec Spotifast. RustIfy se fermera. Vos fichiers musicaux et playlists Spotify restent intacts."
+            } else {
+                "Signs out, clears local credentials, settings, history and caches shared with Spotifast, then closes RustIfy. Music files and Spotify playlists remain untouched."
+            },
+        ),
+    ];
+    if section_matches(&needle, privacy, &privacy_rows) {
+        any_visible = true;
+        section(ui, &palette, privacy, |ui| {
+            filtered_row(ui, &palette, &needle, privacy, &privacy_rows[0], |ui| {
+                let mut enabled = app.settings.allow_lrclib;
+                if widgets::switch(ui, &palette, "LRCLIB", &mut enabled).changed() {
+                    app.set_lrclib(enabled);
+                    if app.show_lyrics_panel || app.lyrics_fullscreen.is_some() {
+                        app.request_lyrics();
+                    }
+                }
+            });
+            filtered_row(ui, &palette, &needle, privacy, &privacy_rows[1], |ui| {
+                erase_profile_button(app, ui, false);
+            });
         });
     }
 

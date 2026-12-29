@@ -30,6 +30,25 @@ $env:PATH = "$work\runtime;$env:PATH"
 $opts = @('--locked','--release','--target','x86_64-pc-windows-msvc')
 cargo test @opts --test suite_update -- --test-threads=1
 if ($LASTEXITCODE) { throw 'Échec des tests de mise à jour' }
+# Strictly headless. Temporary fixtures and loopback OAuth, no native account.
+$privacyTests = @(
+    'private_lyrics_',
+    'private_profile_reset_',
+    'auth::tests::',
+    'credentials::tests::sign_out_deletes_the_sealed_copy_too',
+    'credentials::tests::dpapi_seals_for_this_user_and_this_key_only',
+    'credentials::tests::migration_requires_read_back_before_removing_original',
+    'credentials::tests::late_write_after_signout_cannot_recreate_grant',
+    'credentials::tests::failed_native_deletion_remains_revoked_across_restart',
+    'credentials::tests::queued_deletion_cannot_erase_a_new_authorization',
+    'credentials::tests::failed_migration_keeps_original_and_reports_warning_then_can_retry',
+    'app::tests::a_playlist_page_asked_for_before_sign_out_is_not_taken',
+    'app::tests::remote_playback_reports_the_device_kind_for_its_icon',
+    'app::tests::a_late_play_search_never_overrides_a_newer_choice',
+    'app::tests::sign_out_resets_period_caches_and_rejects_in_flight_answers'
+)
+cargo test @opts --lib -- @privacyTests --test-threads=1
+if ($LASTEXITCODE) { throw 'Échec des tests de connexion, de confidentialité ou de lecture' }
 cargo build @opts --bin RustIfy
 if ($LASTEXITCODE) { throw 'Échec de compilation' }
 python -B tools/prepare_msi.py $kit $wix "$work\x86_64-pc-windows-msvc\release\RustIfy.exe"

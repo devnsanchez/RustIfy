@@ -19,7 +19,17 @@ https://developer.spotify.com/policy
 https://developer.spotify.com/terms
 
 Soloist est facultatif. Il est obtenu séparément chez Spotify. Chaque
-utilisateur doit créer sa propre clé. L’accès à LRCLIB peut entraîner
-l’envoi du titre, de l’artiste, de l’album et de la durée du morceau.
+utilisateur doit créer sa propre clé. Les recherches de paroles sur
+LRCLIB sont désactivées par défaut. Vous pouvez les autoriser ou retirer
+votre accord dans Paramètres → Confidentialité. Cette option envoie à
+LRCLIB le titre, l’artiste, l’album et la durée si les paroles manquent,
+y compris pour un fichier local.
+
+Dans cette même rubrique ou sur l’écran de connexion, la commande
+« Effacer le profil local… » exige une confirmation avant de retirer les
+autorisations locales, les réglages, l’historique et les caches partagés
+avec Spotifast puis de fermer RustIfy. Fermez d’abord les autres lecteurs
+partageant ces données. Vos fichiers musicaux et playlists Spotify restent
+intacts. Cette action ne retire pas les droits sur votre compte Spotify.
 Lire CONFIDENTIALITE.md avant la connexion pour connaître les données
 utilisées, les destinataires et les options de suppression.

@@ -262,12 +262,77 @@ impl AppDirs {
         [self.playlist_cache_dir(), library, home, liked]
     }
 
+    pub(crate) fn reset_failure_file(&self) -> PathBuf {
+        self.state.join("reset-incomplete")
+    }
+
+    /// Only known files and disposable data, after the backend has stopped.
+    /// Never remove the profile roots, credential revocation markers, personal
+    /// music folders, skins or MilkDrop presets, even with a shared profile.
+    pub(crate) fn erase_private_data(&self) -> std::io::Result<()> {
+        for root in [&self.state, &self.config, &self.cache] {
+            if !root.is_absolute() || root.parent().is_none() {
+                return Err(std::io::Error::other("invalid profile root"));
+            }
+            for parent in root.ancestors() {
+                let meta = std::fs::symlink_metadata(parent)?;
+                if !meta.is_dir() || meta.file_type().is_symlink() || is_reparse(&meta) {
+                    return Err(std::io::Error::other("unsafe profile path"));
+                }
+            }
+        }
+        let mut failure = None;
+        let files = [
+            self.history_file(),
+            self.session_file(),
+            self.settings_file(),
+            self.proxy_secret_file(),
+        ];
+        let caches = self.account_cache_dirs().into_iter().chain([
+            self.art_cache_dir(),
+            self.audio_cache_dir(),
+            self.lyrics_cache_dir(),
+            self.volume_dir(),
+        ]);
+        for (path, directory) in files
+            .into_iter()
+            .map(|p| (p, false))
+            .chain(caches.map(|p| (p, true)))
+        {
+            let result = match std::fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+                Ok(meta) if meta.file_type().is_symlink() || is_reparse(&meta) => {
+                    Err(std::io::Error::other("unsafe reset target"))
+                }
+                Ok(meta) if directory && meta.is_dir() => std::fs::remove_dir_all(path),
+                Ok(meta) if !directory && meta.is_file() => std::fs::remove_file(path),
+                _ => Err(std::io::Error::other("unexpected reset target")),
+            };
+            if let Err(e) = result {
+                failure = Some(e);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
     pub fn ensure(&self) -> std::io::Result<()> {
         for dir in [&self.config, &self.state, &self.cache] {
             std::fs::create_dir_all(dir)?;
         }
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn is_reparse(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & 0x400 != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse(_: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// A Spotify id as one file or folder name. Playlist ids and most account
@@ -357,6 +422,52 @@ fn describe(dirs: &AppDirs, mode: &fastframe_dirs::Mode) -> Option<(log::Level, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_profile_reset_preserves_custom_content_and_revocations() {
+        let temp = folder("private-reset");
+        let dirs = AppDirs {
+            state: temp.join("state"),
+            config: temp.join("config"),
+            cache: temp.join("cache"),
+        };
+        dirs.ensure().unwrap();
+        let keep = [
+            dirs.skins_dir(),
+            dirs.milkdrop_dir(),
+            dirs.state.join("credential-storage"),
+            temp.join("music"),
+        ];
+        for dir in keep.iter().cloned().chain([
+            dirs.art_cache_dir(),
+            dirs.lyrics_cache_dir(),
+            dirs.playlist_cache_dir(),
+        ]) {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("fixture"), b"keep or purge").unwrap();
+        }
+        for file in [
+            dirs.settings_file(),
+            dirs.history_file(),
+            dirs.session_file(),
+        ] {
+            std::fs::write(file, b"private").unwrap();
+        }
+        dirs.erase_private_data().unwrap();
+        dirs.erase_private_data().unwrap();
+        assert!(keep.iter().all(|dir| dir.join("fixture").exists()));
+        assert!(
+            !dirs.history_file().exists()
+                && !dirs.settings_file().exists()
+                && !dirs.session_file().exists()
+        );
+        assert!(
+            !dirs.art_cache_dir().exists()
+                && !dirs.lyrics_cache_dir().exists()
+                && !dirs.playlist_cache_dir().exists()
+        );
+        std::fs::remove_dir_all(&temp).unwrap();
+    }
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("spotifast-{name}-{}", std::process::id()));

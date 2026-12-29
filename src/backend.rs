@@ -859,6 +859,7 @@ pub enum Command {
     },
     CancelSignIn,
     SignOut,
+    EraseLocalProfile,
     /// Authorize local playback on this computer (a separate browser grant).
     AuthorizePlayback,
     /// Reload the engine config (audio settings changed).
@@ -1092,6 +1093,9 @@ pub enum Command {
 }
 
 pub struct LyricsRequest {
+    /// Dropping the sender withdraws consent, including queued requests.
+    pub lrclib: Option<tokio::sync::watch::Receiver<()>>,
+    pub generation: u64,
     /// The track the answer is for, so a stale one is ignored.
     pub uri: String,
     pub query: crate::lyrics::Query,
@@ -1200,8 +1204,10 @@ pub enum Event {
         manual: bool,
         result: Result<Option<crate::updates::Release>, String>,
     },
+    LocalProfileRevoked(bool),
     /// Track lyrics, or `None` when unavailable.
     Lyrics {
+        generation: u64,
         uri: String,
         result: Result<Option<crate::lyrics::Lyrics>, String>,
     },
@@ -2517,6 +2523,7 @@ impl Worker {
                         | Command::ApplyProxy { .. }
                         | Command::SignIn { .. }
                         | Command::SignOut
+                        | Command::EraseLocalProfile
                         | Command::CancelSignIn
                         | Command::Shutdown
                 )
@@ -2764,10 +2771,12 @@ impl Worker {
                     }
                     self.pending_authorization = None;
                 }
-                Command::SignOut => {
+                Command::SignOut | Command::EraseLocalProfile => {
+                    let erase = matches!(command, Command::EraseLocalProfile);
                     self.stop_soloist().await;
                     self.sign_out();
-                    if crate::soloist::forget(&self.dirs).await.is_err() {
+                    let pairing_removed = crate::soloist::forget(&self.dirs).await.is_ok();
+                    if !pairing_removed {
                         self.emit(Event::Error("Could not remove Soloist pairing data. Check the application state directory's permissions.".into()));
                     }
                     // The account caches go in command order, so nothing a
@@ -2781,6 +2790,17 @@ impl Worker {
                     let purge = PlaylistCacheJob::Purge(self.dirs.playlist_cache_dir());
                     if cache_writes.send(purge).await.is_err() {
                         log::warn!("unable to remove the playlist caches: writer unavailable");
+                    }
+                    if erase {
+                        // Only the explicit, confirmed reset also revokes the proxy.
+                        // Recheck local revocation even when the native store is locked.
+                        let mut revoked =
+                            self.credentials.revoke_spotify().is_ok() && pairing_removed;
+                        revoked &= self.credentials.revoke(CredentialSlot::Proxy).is_ok();
+                        for slot in CredentialSlot::ALL {
+                            revoked &= self.credentials.lease(slot).delete().await.is_ok();
+                        }
+                        self.emit(Event::LocalProfileRevoked(revoked));
                     }
                 }
                 Command::AuthorizePlayback => self.authorize_playback(),
@@ -5354,8 +5374,7 @@ impl Worker {
         let engine = self.engine.clone();
         tokio::spawn(async move {
             // A local file's own words go first, then Spotify's: they
-            // follow the recording exactly. Everything else, a signed-out
-            // session included, falls back to LRCLIB.
+            // follow the recording exactly. LRCLIB is a separate opt-in.
             let own = match request.local_file {
                 Some(file) => tokio::task::spawn_blocking(move || crate::local_tags::lyrics(&file))
                     .await
@@ -5369,14 +5388,22 @@ impl Worker {
             };
             let result = match exact {
                 Some(found) => Ok(Some(found)),
-                None => match http {
-                    Ok(http) => crate::lyrics::fetch(&http, &cache_dir, &request.query)
-                        .await
-                        .map_err(|error| format!("{error:#}")),
-                    Err(error) => Err(error),
+                None => match request.lrclib {
+                    None => Ok(None),
+                    Some(mut consent) => tokio::select! {
+                        biased;
+                        _ = consent.changed() => return,
+                        answer = async {
+                            let http = http?;
+                            crate::lyrics::fetch(&http, &cache_dir, &request.query)
+                                .await
+                                .map_err(|_| "LRCLIB unavailable".to_string())
+                        } => answer,
+                    },
                 },
             };
             let _ = events.send(Event::Lyrics {
+                generation: request.generation,
                 uri: request.uri,
                 result,
             });

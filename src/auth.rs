@@ -223,23 +223,29 @@ pub async fn wait_for_code_on_listener(
     mut cancel: watch::Receiver<bool>,
 ) -> Result<String> {
     let deadline = tokio::time::sleep(LOGIN_TIMEOUT);
-    tokio::pin!(deadline);
+    // A withdrawn or abandoned grant must no longer accept a callback, even
+    // when a browser has already opened a connection but sent a partial line.
+    let cancelled = cancel.wait_for(|stop| *stop);
+    tokio::pin!(deadline, cancelled);
 
     loop {
         let (mut stream, _) = tokio::select! {
-            accepted = listener.accept() => accepted.context("redirect listener failed")?,
-            _ = cancel.changed() => {
-                if *cancel.borrow() { bail!("sign-in cancelled"); }
-                continue;
-            }
+            biased;
+            _ = &mut cancelled => bail!("sign-in cancelled"),
             _ = &mut deadline => bail!("sign-in timed out; try again"),
+            accepted = listener.accept() => accepted.context("redirect listener failed")?,
         };
 
         let mut reader = BufReader::new(&mut stream).take(REQUEST_LINE_LIMIT);
         let mut request_line = String::new();
-        match tokio::time::timeout(REQUEST_TIMEOUT, reader.read_line(&mut request_line)).await {
-            Ok(Ok(_)) if request_line.ends_with('\n') => {}
-            _ => continue,
+        let response = tokio::select! {
+            biased;
+            _ = &mut cancelled => bail!("sign-in cancelled"),
+            _ = &mut deadline => bail!("sign-in timed out; try again"),
+            line = tokio::time::timeout(REQUEST_TIMEOUT, reader.read_line(&mut request_line)) => line,
+        };
+        if !matches!(response, Ok(Ok(_))) || !request_line.ends_with('\n') {
+            continue;
         }
         let outcome = parse_request_line(&request_line, expected_state);
         let (status, body) = match &outcome {
@@ -264,10 +270,11 @@ pub async fn wait_for_code_on_listener(
 }
 
 fn parse_request_line(line: &str, expected_state: &str) -> Result<String> {
-    let target = line
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| anyhow!("malformed request"))?;
+    let mut parts = line.split_whitespace();
+    if parts.next() != Some("GET") {
+        bail!("unexpected redirect method");
+    }
+    let target = parts.next().ok_or_else(|| anyhow!("malformed request"))?;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     if path != REDIRECT_PATH {
         bail!("unexpected redirect path");
@@ -281,8 +288,9 @@ fn parse_request_line(line: &str, expected_state: &str) -> Result<String> {
             .map(|value| value.into_owned())
             .unwrap_or_else(|_| value.to_string());
         match key {
-            "code" => code = Some(value),
-            "state" => state = Some(value),
+            "code" if code.is_none() && !value.is_empty() => code = Some(value),
+            "state" if state.is_none() && !value.is_empty() => state = Some(value),
+            "state" | "code" => bail!("invalid redirect parameters"),
             "error" => error = Some(value),
             _ => {}
         }
@@ -579,7 +587,9 @@ mod tests {
         drop(cancel);
     }
 
-    #[tokio::test(start_paused = true)]
+    // Real loopback I/O cannot use a paused clock reliably. On Windows the
+    // runtime can advance the login deadline before the OS delivers the line.
+    #[tokio::test]
     async fn a_stalled_or_endless_request_does_not_hold_the_redirect_listener() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -599,10 +609,36 @@ mod tests {
             .await
             .unwrap();
         let (_cancel, receiver) = watch::channel(false);
-        let code = wait_for_code_on_listener(listener, "state", receiver)
+        let code = tokio::time::timeout(
+            REQUEST_TIMEOUT + Duration::from_secs(8),
+            wait_for_code_on_listener(listener, "state", receiver),
+        )
+        .await
+        .expect("the first two connections must not block a valid callback")
+        .unwrap();
+        assert_eq!(code, "test-code");
+    }
+
+    #[tokio::test]
+    async fn cancelling_an_incomplete_redirect_closes_the_listener() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
             .await
             .unwrap();
-        assert_eq!(code, "test-code");
+        client.write_all(b"GET /login?").await.unwrap();
+        let (cancel, receiver) = watch::channel(false);
+        let waiting =
+            tokio::spawn(
+                async move { wait_for_code_on_listener(listener, "state", receiver).await },
+            );
+        tokio::task::yield_now().await;
+        cancel.send(true).unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.to_string(), "sign-in cancelled");
     }
 
     #[test]
@@ -670,6 +706,14 @@ mod tests {
         let code =
             parse_request_line("GET /login?code=abc%20d&state=s1 HTTP/1.1\r\n", "s1").unwrap();
         assert_eq!(code, "abc d");
+        for bad in [
+            "GET /login?code=&state=s1 HTTP/1.1",
+            "POST /login?code=abc&state=s1 HTTP/1.1",
+            "GET /login?code=a&code=b&state=s1 HTTP/1.1",
+            "GET /login?code=a&state=old&state=s1 HTTP/1.1",
+        ] {
+            assert!(parse_request_line(bad, "s1").is_err());
+        }
         assert!(parse_request_line("GET /login?code=abc&state=other HTTP/1.1", "s1").is_err());
         assert!(parse_request_line("GET /favicon.ico HTTP/1.1", "s1").is_err());
         assert!(

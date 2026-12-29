@@ -1586,6 +1586,7 @@ pub enum Action {
     SignIn,
     CancelSignIn,
     SignOut,
+    EraseLocalProfile,
     /// Add, replace, or remove the optional personal Web API app.
     ConfigurePersonalWebApp,
     OpenPersonalAppSetup,

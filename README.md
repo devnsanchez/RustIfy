@@ -1,10 +1,24 @@
 # RustIfy
 
+> Diffusion à revoir. Les usages de ce client restent à clarifier avec Spotify. La version du code peut différer des installateurs publiés. Vérifiez la signature de l’éditeur avant installation. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
+
 ![Icône verte de RustIfy](packaging/icons/RustIfy.png)
 
 RustIfy est un client de bureau indépendant pour Windows x64, dérivé de [Spotifast 0.19.0](https://github.com/crmne/spotifast/releases/tag/v0.19.0) de Carmine Paolino. Il utilise Rust, egui, [fastframe](https://github.com/crmne/fastframe) et librespot. Le projet n’est pas affilié à Spotify.
 
 L’accueil réunit la recherche, la bibliothèque et les lectures récentes. Le lecteur prend en charge les playlists, la file d’attente, Spotify Connect, les paroles et les visualisations MilkDrop. Certaines fonctions dépendent de la disponibilité des services et des droits du compte.
+
+## Première connexion et données locales
+
+1. Créez votre propre inscription depuis le [tableau de bord Spotify](https://developer.spotify.com/dashboard) avec l’adresse de retour exacte `http://127.0.0.1:8989/login`.
+2. Copiez uniquement le **Client ID** public dans RustIfy. Ne collez jamais de secret client ou de mot de passe. Le contrôle de format ne peut pas distinguer deux valeurs au même format.
+3. Vérifiez les autorisations demandées dans le navigateur. La lecture locale exige Spotify Premium. L’accès aux fonctions dépend du compte, des services disponibles et de leurs conditions.
+
+Dans **Paramètres → Confidentialité**, les paroles via **LRCLIB** sont désactivées par défaut, y compris après migration d’un profil ancien. En activant cette option, vous autorisez l’envoi à LRCLIB du titre, de l’artiste, de l’album et de la durée si les paroles manquent, y compris pour un fichier local. Retirer cette autorisation annule les recherches LRCLIB en attente et les tentatives suivantes. Cette action ne rappelle pas les données déjà transmises. Les paroles intégrées aux fichiers et les réponses de Spotify restent utilisables.
+
+Pour effacer les données du lecteur sur ce PC, fermez les autres clients qui partagent le profil Spotifast, arrêtez la lecture et terminez les modifications. Depuis l’écran de connexion ou **Paramètres → Confidentialité**, choisissez **Effacer le profil local…**, puis **Confirmer et quitter**. Cette opération retire les autorisations locales Spotify, Soloist et proxy, les réglages, l’historique, la session et les caches du lecteur. En cas d’erreur, vérifiez l’accès au coffre et les permissions, puis réessayez.
+
+Les morceaux sur disque, les thèmes, les visualisations personnalisées, les journaux de diagnostic, les marqueurs de révocation et les données de votre compte Spotify restent en place. Pour retirer l’accès côté Spotify, utilisez aussi la gestion des applications de votre compte.
 
 ## Rechercher dans une catégorie
 

@@ -1046,6 +1046,11 @@ pub struct App {
     pub softened_covers: crate::images::SoftenedCovers,
     /// The track the lyrics below are for.
     pub lyrics_uri: Option<String>,
+    lrclib_consent: Option<tokio::sync::watch::Sender<()>>,
+    lyrics_generation: u64,
+    pub(crate) erasing_profile: bool,
+    pub(crate) reset_incomplete: bool,
+    erase_on_exit: bool,
     /// How many of `LYRICS_RETRIES` this song has used.
     lyrics_retries: usize,
     /// When to ask again for lyrics a busy service didn't answer for.
@@ -1572,6 +1577,10 @@ fn link_recording(
 impl App {
     pub fn new(waker: &Waker, dirs: AppDirs, mut settings: Settings, options: AppOptions) -> Self {
         let milkdrop_backdrop = settings.lyrics_milkdrop;
+        let reset_incomplete = dirs.reset_failure_file().is_file();
+        let lrclib_consent = settings
+            .allow_lrclib
+            .then(|| tokio::sync::watch::channel(()).0);
         // The legacy password file has no endpoint of its own. Keep the old
         // settings beside it until migration binds that password in the store.
         settings.proxy_password_legacy |= dirs.proxy_secret_file().try_exists().unwrap_or(true);
@@ -1884,6 +1893,11 @@ impl App {
             lyrics_backdrop: Default::default(),
             softened_covers: Default::default(),
             lyrics_uri: None,
+            lrclib_consent,
+            lyrics_generation: 0,
+            erasing_profile: false,
+            reset_incomplete,
+            erase_on_exit: false,
             lyrics_retries: 0,
             lyrics_retry_at: None,
             lyrics: Loadable::NotLoaded,
@@ -3870,8 +3884,27 @@ impl App {
                     }
                     Err(error) => log::warn!("rootlist unavailable: {error}"),
                 },
-                Event::Lyrics { uri, result } => {
-                    if self.lyrics_uri.as_deref() == Some(uri.as_str()) {
+                Event::LocalProfileRevoked(ok) => {
+                    if self.erasing_profile && ok {
+                        self.erase_on_exit = true;
+                        self.actions.push(Action::Quit);
+                    } else {
+                        self.erasing_profile = false;
+                        self.toast_error(if self.locale == crate::i18n::Locale::French {
+                            "Effacement incomplet. Vérifiez le coffre système et réessayez."
+                        } else {
+                            "Reset incomplete. Check your credential store and try again."
+                        });
+                    }
+                }
+                Event::Lyrics {
+                    generation,
+                    uri,
+                    result,
+                } => {
+                    if self.lyrics_generation == generation
+                        && self.lyrics_uri.as_deref() == Some(uri.as_str())
+                    {
                         self.lyrics = match result {
                             Ok(found) => Loadable::Loaded(found),
                             Err(error) => self.lyrics_failed(error, Instant::now()),
@@ -5519,6 +5552,18 @@ impl App {
         self.request_lyrics();
     }
 
+    /// Invalidate in-flight LRCLIB lookups, including a delayed retry.
+    pub(crate) fn set_lrclib(&mut self, allow: bool) {
+        self.lrclib_consent = allow.then(|| tokio::sync::watch::channel(()).0);
+        self.settings.allow_lrclib = allow;
+        self.mark_settings_dirty();
+        self.lyrics_generation = self.lyrics_generation.wrapping_add(1);
+        self.lyrics_uri = None;
+        self.lyrics = Loadable::NotLoaded;
+        self.lyrics_retry_at = None;
+        self.lyrics_retries = 0;
+    }
+
     /// Asks for the playing track's lyrics unless they are here or on the
     /// way. Podcasts have no lyrics to ask for.
     pub fn request_lyrics(&mut self) {
@@ -5544,6 +5589,11 @@ impl App {
         self.lyrics = Loadable::Loading;
         let local_file = self.local_file(&now.uri).map(std::path::Path::to_path_buf);
         self.backend.send(Command::Lyrics(Box::new(LyricsRequest {
+            lrclib: self
+                .lrclib_consent
+                .as_ref()
+                .map(|permit| permit.subscribe()),
+            generation: self.lyrics_generation,
             uri: now.uri,
             query: crate::lyrics::Query {
                 artist: now
@@ -15798,6 +15848,10 @@ impl App {
     /// Apply one queued UI action after drawing, updating optimistic local state
     /// and scheduling any backend work or preference persistence it requires.
     pub(crate) fn apply(&mut self, action: Action, ctx: &egui::Context) {
+        // Do not start a new sign-in or playback while deletion is pending.
+        if self.erasing_profile && !matches!(action, Action::Quit) {
+            return;
+        }
         // Covers buttons, row double-clicks, keyboard/media shortcuts and IPC
         // before any optimistic state or queued request can change.
         let held = self.soloist_recovering()
@@ -15881,6 +15935,7 @@ impl App {
                 | Action::Back
                 | Action::Forward
                 | Action::SignOut
+                | Action::EraseLocalProfile
                 | Action::ToggleWinampWindow
                 | Action::ToggleFriendsPanel
         ) {
@@ -16840,8 +16895,23 @@ impl App {
                     );
                 });
             }
-            Action::SignOut => {
-                self.backend.send(Command::SignOut);
+            Action::SignOut | Action::EraseLocalProfile => {
+                let reset = matches!(action, Action::EraseLocalProfile);
+                if reset && !self.can_erase_local_profile() {
+                    self.toast_error(if self.locale == crate::i18n::Locale::French {
+                        "Arrêtez la lecture et terminez les modifications avant l’effacement."
+                    } else {
+                        "Stop playback and finish pending edits before resetting."
+                    });
+                    return;
+                }
+                self.erasing_profile = reset;
+                self.set_lrclib(false);
+                self.backend.send(if reset {
+                    Command::EraseLocalProfile
+                } else {
+                    Command::SignOut
+                });
                 self.show_friends_panel = false;
                 self.history = vec![Page::Home];
                 self.history_index = 0;
@@ -18784,6 +18854,16 @@ impl App {
         self.files.flush(fastframe_file::FLUSH_TIMEOUT)
     }
 
+    pub(crate) fn can_erase_local_profile(&self) -> bool {
+        !self.erasing_profile
+            && !self.offline
+            && !self.playlist_busy
+            && self.queue_start_pending.is_none()
+            && self.queued_play.is_none()
+            && !self.believed_playing()
+            && !self.now_playing_live().is_some_and(|now| now.playing)
+    }
+
     /// Final teardown at real quit.
     pub fn shutdown(&mut self) {
         // Quit on a trip from a skin: the next start opens the mini player,
@@ -18792,9 +18872,21 @@ impl App {
             self.settings.winamp_window = true;
             self.settings_dirty = true;
         }
-        self.save_state();
-        self.flush_files();
+        if !self.erase_on_exit {
+            self.save_state();
+        }
+        let flushed = self.flush_files();
         self.backend.shutdown();
+        if self.erase_on_exit {
+            if flushed && self.dirs.erase_private_data().is_ok() {
+                let _ = std::fs::remove_file(self.dirs.reset_failure_file());
+            } else {
+                // A failed reset must be visible after restarting, even when
+                // shutdown can no longer display an error in the window.
+                let _ = std::fs::File::create_new(self.dirs.reset_failure_file());
+                log::warn!("Could not finish local profile reset. Check folder permissions.");
+            }
+        }
     }
 }
 
@@ -37684,6 +37776,39 @@ mod tests {
             );
             app.backend.shutdown();
         }
+    }
+
+    #[test]
+    fn private_lyrics_withdrawal_cancels_pending_consent_and_retry() {
+        let mut app = headless_app();
+        assert!(app.lrclib_consent.is_none());
+        app.set_lrclib(true);
+        let old = app.lrclib_consent.as_ref().unwrap().subscribe();
+        let generation = app.lyrics_generation;
+        app.lyrics_uri = Some("fixture".into());
+        app.lyrics_retry_at = Some(Instant::now());
+        app.set_lrclib(false);
+        assert!(old.has_changed().is_err());
+        assert_ne!(app.lyrics_generation, generation);
+        assert!(app.lyrics_uri.is_none() && app.lyrics_retry_at.is_none());
+        assert!(!app.settings.allow_lrclib && app.lrclib_consent.is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn private_profile_reset_refuses_active_playback_and_edits() {
+        let mut app = headless_app();
+        assert!(app.can_erase_local_profile());
+        app.playlist_busy = true;
+        assert!(!app.can_erase_local_profile());
+        app.playlist_busy = false;
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: "spotify:track:fixture".into(),
+            ..Default::default()
+        });
+        app.local.playback = Playback::Playing;
+        assert!(!app.can_erase_local_profile());
+        app.backend.shutdown();
     }
 
     fn headless_app() -> App {

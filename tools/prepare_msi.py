@@ -151,6 +151,9 @@ def payload(kit, executable):
     require(len(guide) == 2, "notice des licences manquante")
     files["LIRE-MOI.txt"] = (read_safe(ROOT / "tools/installed.txt") + b"\n"
                             + read_safe(ROOT / "tools/connexion.txt") + b"\nLicences\n" + guide[1])
+    # The reviewed kit predates opt-in lyrics and local profile erasure.
+    # Include the same current instructions in the installed and published notice.
+    files[PRIVACY] += (b"\n\n## " + read_safe(ROOT / "tools/connexion.txt"))
     for name, body in files.items():
         privacy(name.encode())
         if body:

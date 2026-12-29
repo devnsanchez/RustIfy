@@ -301,13 +301,8 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
                 wrapped(ui, problem, theme::regular(13.0), palette.danger);
                 ui.add_space(4.0);
             }
-            client_id_field(app, ui);
+            let ready = client_id_field(app, ui);
             ui.add_space(4.0);
-            let ready = app
-                .settings
-                .web_client_id
-                .as_deref()
-                .is_some_and(crate::auth::looks_like_client_id);
             if ui
                 .add_enabled_ui(ready, |ui| {
                     big_button(ui, app, &gettext(locale, "Sign in with Spotify"))
@@ -345,6 +340,21 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
     if app.is_connected() && app.soloist_waiting() {
         return;
     }
+    if !connecting && !matches!(app.auth, AuthStatus::WaitingForBrowser { .. }) {
+        if app.reset_incomplete {
+            wrapped(
+                ui,
+                if locale == crate::i18n::Locale::French {
+                    "L’effacement précédent est incomplet. Vérifiez les permissions du dossier puis réessayez."
+                } else {
+                    "The previous reset was incomplete. Check folder permissions and try again."
+                },
+                theme::regular(12.0),
+                palette.danger,
+            );
+        }
+        super::settings::erase_profile_button(app, ui, true);
+    }
     let proxy_id = egui::Id::unique("login-proxy-open");
     let mut proxy_open = ui
         .data(|data| data.get_temp::<bool>(proxy_id))
@@ -372,10 +382,13 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
 }
 
 /// The listener's own app's Client ID, kept in settings as Settings keeps it.
-fn client_id_field(app: &mut App, ui: &mut egui::Ui) {
+fn client_id_field(app: &mut App, ui: &mut egui::Ui) -> bool {
     let palette = app.palette;
     let locale = app.locale;
-    let mut client_id = app.settings.web_client_id.clone().unwrap_or_default();
+    let draft = egui::Id::unique("rustify-registration-draft");
+    let mut client_id = ui
+        .data(|data| data.get_temp::<String>(draft))
+        .unwrap_or_else(|| app.settings.web_client_id.clone().unwrap_or_default());
     let response = Frame::new()
         .fill(palette.surface)
         .corner_radius(CornerRadius::same(8))
@@ -395,9 +408,29 @@ fn client_id_field(app: &mut App, ui: &mut egui::Ui) {
         .inner;
     if response.changed() {
         let trimmed = client_id.trim().to_string();
-        app.settings.web_client_id = (!trimmed.is_empty()).then_some(trimmed);
-        app.mark_settings_dirty();
+        // Never persist arbitrary pasted values as registration details.
+        if crate::auth::looks_like_client_id(&trimmed) {
+            ui.data_mut(|data| data.remove_temp::<String>(draft));
+            app.settings.web_client_id = Some(trimmed);
+            app.mark_settings_dirty();
+        } else {
+            ui.data_mut(|data| data.insert_temp(draft, client_id.clone()));
+            if trimmed.is_empty() {
+                app.settings.web_client_id = None;
+                app.mark_settings_dirty();
+            }
+        }
     }
+    wrapped(
+        ui,
+        if locale == crate::i18n::Locale::French {
+            "Utilisez uniquement le Client ID. Ne collez jamais le secret client ni votre mot de passe."
+        } else {
+            "Use only the Client ID. Never paste the client secret or your password."
+        },
+        theme::regular(12.0),
+        palette.secondary,
+    );
     let typed = client_id.trim();
     if !typed.is_empty() && !crate::auth::looks_like_client_id(typed) {
         wrapped(
@@ -410,6 +443,7 @@ fn client_id_field(app: &mut App, ui: &mut egui::Ui) {
             palette.danger,
         );
     }
+    crate::auth::looks_like_client_id(typed) && app.settings.web_client_id.as_deref() == Some(typed)
 }
 
 /// One numbered step of a setup.

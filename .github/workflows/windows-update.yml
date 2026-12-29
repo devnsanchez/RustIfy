@@ -13,8 +13,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    if: github.repository == 'devnsanchez/RustIfy' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || vars.RUSTSUITE_SIGNER_SHA256 == '')
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - &build_step_1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &build_step_2
+        name: Préparer Rust stable MSVC
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
+          if ($LASTEXITCODE) { throw 'Rust indisponible' }
+          'RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc' >> $env:GITHUB_ENV
+      - &build_step_3
+        name: Construire et vérifier le MSI
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tools/Build-MSI.ps1
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
   package:
-    if: github.repository == 'devnsanchez/RustIfy' && github.ref == 'refs/heads/main'
+    if: github.repository == 'devnsanchez/RustIfy' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.RUSTSUITE_SIGNER_SHA256 != ''
+    environment: rustsuite-signing
     permissions:
       contents: write
     runs-on: windows-2025
@@ -23,23 +51,25 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Préparer Rust stable MSVC
-        run: |
-          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
-          if ($LASTEXITCODE) { throw 'Rust indisponible' }
-          'RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc' >> $env:GITHUB_ENV
-      - name: Construire et vérifier le MSI
+      - *build_step_1
+      - *build_step_2
+      - *build_step_3
+      - name: Signer et horodater le paquet
+        if: github.event_name == 'workflow_dispatch' && vars.RUSTSUITE_SIGNER_SHA256 != '' && env.VERSION != ''
+        env:
+          RUSTSUITE_SIGNER_SHA256: ${{ vars.RUSTSUITE_SIGNER_SHA256 }}
+          RUSTSUITE_ESIGNER_ID: ${{ vars.RUSTSUITE_ESIGNER_ID }}
+          RUSTSUITE_ESIGNER_STORE: ${{ secrets.RUSTSUITE_ESIGNER_STORE }}
+          RUSTSUITE_ESIGNER_TOTP: ${{ secrets.RUSTSUITE_ESIGNER_TOTP }}
         run: |
           $ErrorActionPreference = 'Stop'
-          ./tools/Build-MSI.ps1
-          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
-          "VERSION=$version" >> $env:GITHUB_ENV
-      - name: Publier le MSI, la notice et les empreintes
+          $digest = ./tools/Sign-Installer.ps1 -Version $env:VERSION -Path "target/installer/RustIfy-v$env:VERSION-x86_64-pc-windows-msvc.msi"
+          if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw 'Signature non confirmée.' }
+          "VERIFIED_DIGEST=$digest" >> $env:GITHUB_ENV
+      - name: Préparer un brouillon privé signé
+        if: github.event_name == 'workflow_dispatch' && vars.RUSTSUITE_SIGNER_SHA256 != '' && env.VERSION != ''
         env:
+          RUSTSUITE_SIGNER_SHA256: ${{ vars.RUSTSUITE_SIGNER_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -56,6 +86,11 @@ jobs:
             }
           }
           $msi = "target/installer/RustIfy-$tag-x86_64-pc-windows-msvc.msi"
-          $notes = "MSI Windows x64 par utilisateur, non signé. Utilisez RustApps ou le MSI. Consultez CONFIDENTIALITE.md avant de connecter votre compte. Client indépendant, aucun identifiant Spotify ni composant Soloist inclus."
-          gh release create $tag $msi target/installer/checksums.txt target/installer/CONFIDENTIALITE.md --target $env:GITHUB_SHA --latest --title "RustIfy $env:VERSION · Windows x64" --notes $notes
+          $notes = "MSI Windows x64 par utilisateur, signé. Utilisez RustApps ou le MSI. Consultez CONFIDENTIALITE.md avant de connecter votre compte. Client indépendant, aucun identifiant Spotify ni composant Soloist inclus."
+          $actual = ./tools/Sign-Installer.ps1 -VerifyOnly -Version $env:VERSION -Path "target/installer/RustIfy-v$env:VERSION-x86_64-pc-windows-msvc.msi"
+          if (!$actual -or $actual -cne $env:VERIFIED_DIGEST) { throw 'Paquet signé modifié.' }
+          $notice = (Get-FileHash -LiteralPath 'target/installer/CONFIDENTIALITE.md').Hash.ToLowerInvariant()
+          @("$actual  $([IO.Path]::GetFileName($msi))", "$notice  CONFIDENTIALITE.md") | Set-Content -LiteralPath target/installer/checksums.txt -Encoding ascii
+          Write-Host "SHA-256 définitif du paquet signé · $actual"
+          gh release create $tag $msi target/installer/checksums.txt target/installer/CONFIDENTIALITE.md --target $env:GITHUB_SHA --draft --title "RustIfy $env:VERSION · Windows x64" --notes $notes
           if ($LASTEXITCODE) { throw 'Publication interrompue' }
