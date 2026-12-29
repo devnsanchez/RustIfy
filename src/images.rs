@@ -1422,6 +1422,16 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    async fn artwork_listener() -> tokio::net::TcpListener {
+        // Loopback replies can stall on Windows over IPv4. Prefer IPv6
+        // when available, keeping both addresses strictly local.
+        let addresses = [
+            std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+        ];
+        tokio::net::TcpListener::bind(&addresses[..]).await.unwrap()
+    }
+
     async fn serve_artwork(status: &str, bytes: Vec<u8>) -> (String, tokio::task::JoinHandle<()>) {
         serve_artwork_sized(status, bytes, true).await
     }
@@ -1433,7 +1443,7 @@ mod tests {
         declare_length: bool,
     ) -> (String, tokio::task::JoinHandle<()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = artwork_listener().await;
         let url = format!("http://{}/cover", listener.local_addr().unwrap());
         let length = if declare_length {
             format!("Content-Length: {}\r\n", bytes.len())
@@ -2191,7 +2201,7 @@ mod tests {
             .unwrap();
         let loader = artwork_test_loader(&runtime, dir.clone());
         let path = runtime.block_on(async {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let listener = artwork_listener().await;
             let url = format!("http://{}/cover", listener.local_addr().unwrap());
             let (asked, heard) = tokio::sync::oneshot::channel();
             let (answer, go) = tokio::sync::oneshot::channel::<()>();
