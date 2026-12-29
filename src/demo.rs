@@ -6901,6 +6901,87 @@ mod tests {
     }
 
     #[test]
+    fn empty_search_category_shows_a_way_back_without_losing_other_results() {
+        let (ctx, mut app) = accessible_app("search-empty-category");
+        app.search.filter = SearchFilter::Artists;
+        app.search.results = Loadable::Loaded(SearchResults {
+            tracks: Some(ApiPage::whole(vec![Track::default()])),
+            ..Default::default()
+        });
+        for locale in [crate::i18n::Locale::English, crate::i18n::Locale::French] {
+            app.locale = locale;
+            let empty = crate::i18n::gettext(locale, "No matches.");
+            let text = search_frame(&ctx, &mut app, vec![]);
+            assert!(text.iter().any(|(label, _)| label.contains(empty.as_ref())));
+            assert!(text.iter().any(|(label, _)| label == &app.search.committed));
+            let all = SearchFilter::All.label(locale);
+            assert!(text.iter().filter(|(label, _)| label == &all).count() >= 2);
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn search_withheld_results_advance_without_a_false_empty_state() {
+        let (ctx, mut app) = accessible_app("search-withheld");
+        app.search.filter = SearchFilter::Songs;
+        app.search.results = Loadable::Loaded(SearchResults {
+            tracks: Some(ApiPage {
+                limit: 10,
+                next: Some("next".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let text = search_frame(&ctx, &mut app, vec![]);
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::LoadMore(Page::Search)))
+        );
+        assert!(!text.iter().any(|(label, _)| label.contains("No results")));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn search_draws_only_visible_songs_and_keeps_all_results_for_paging() {
+        let (ctx, mut app) = accessible_app("search-virtual");
+        app.search.filter = SearchFilter::Songs;
+        let tracks = (0..1000)
+            .map(|id| Track {
+                id: Some(id.to_string()),
+                uri: format!("spotify:track:fixture{id}"),
+                name: format!("Fixture {id}"),
+                ..Default::default()
+            })
+            .collect();
+        app.search.results = Loadable::Loaded(SearchResults {
+            tracks: Some(ApiPage {
+                next: Some("next".into()),
+                ..ApiPage::whole(tracks)
+            }),
+            ..Default::default()
+        });
+        let text = view_frame_sized(
+            &ctx,
+            &mut app,
+            vec![],
+            crate::ui::search::show,
+            egui::vec2(840., 480.),
+        );
+        assert!(text.iter().any(|(label, _)| label == "Fixture 0"));
+        assert!(!text.iter().any(|(label, _)| label == "Fixture 999"));
+        let results = app.search.results.get().unwrap();
+        assert_eq!(results.tracks.as_ref().unwrap().items.len(), 1000);
+        assert_eq!(results.next_offset("track"), Some(1000));
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::LoadMore(Page::Search)))
+        );
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn an_empty_search_half_is_not_reported_as_no_results_while_the_other_waits_or_fails() {
         let (ctx, mut app) = accessible_app("partial-search-status");
         app.search.committed = "new query".into();

@@ -6,6 +6,12 @@ RustIfy est un client de bureau indépendant pour Windows x64, dérivé de [Spot
 
 L’accueil réunit la recherche, la bibliothèque et les lectures récentes. Le lecteur prend en charge les playlists, la file d’attente, Spotify Connect, les paroles et les visualisations MilkDrop. Certaines fonctions dépendent de la disponibilité des services et des droits du compte.
 
+## Rechercher dans une catégorie
+
+Utilisez les filtres pour afficher uniquement les titres, artistes, albums, playlists, podcasts ou épisodes. Si la catégorie choisie est vide, **Tout** réaffiche les autres résultats sans ressaisir la recherche. Les titres indisponibles peuvent laisser des emplacements vides dans la première réponse. Quand le service indique une suite, RustIfy peut alors demander la page suivante.
+
+Les grandes listes chargées en mémoire conservent leur ordre. Le lecteur prépare les lignes visibles et leurs voisines pour la navigation au clavier. Les [mesures de copies en mémoire](docs/recherche-0.19.6.md) précisent la portée de cette optimisation.
+
 ## Fenêtre et démarrage sous Windows
 
 Les thèmes intégrés clair et sombre utilisent la palette commune de la suite. La barre de titre native suit ces couleurs sur les versions compatibles de Windows. Le logo vert, les pochettes, les visualisations et vos thèmes personnalisés sont conservés.

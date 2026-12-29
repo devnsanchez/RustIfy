@@ -56,7 +56,10 @@ impl<T> Page<T> {
 
     pub fn next_offset(&self) -> Option<u32> {
         let consumed = self.limit.max(self.items.len() as u32);
-        (self.next.is_some() && consumed > 0).then_some(self.offset + consumed)
+        if self.next.is_none() || consumed == 0 {
+            return None;
+        }
+        self.offset.checked_add(consumed)
     }
 }
 
@@ -926,13 +929,18 @@ impl SearchResults {
 /// The joined page's limit is everything consumed so far, null slots
 /// included, so `next_offset` continues after the later page.
 fn append_page<T>(page: &mut Option<Page<T>>, more: Option<Page<T>>, uri: impl Fn(&T) -> &str) {
-    let (Some(page), Some(more)) = (page.as_mut(), more) else {
+    let Some(page) = page.as_mut() else { return };
+    // A response without the requested category or at the wrong offset
+    // cannot advance our cursor. Keep what was loaded and stop automatic
+    // pagination instead of retrying the same request on every repaint.
+    let Some(more) = more.filter(|p| page.next_offset() == Some(p.offset)) else {
+        page.next = None;
         return;
     };
     let consumed = more
         .offset
         .saturating_add(more.limit.max(more.items.len() as u32));
-    let seen: std::collections::HashSet<String> = page
+    let mut seen: std::collections::HashSet<String> = page
         .items
         .iter()
         .map(|item| uri(item).to_string())
@@ -941,7 +949,7 @@ fn append_page<T>(page: &mut Option<Page<T>>, more: Option<Page<T>>, uri: impl F
     page.items.extend(
         more.items
             .into_iter()
-            .filter(|item| !seen.contains(uri(item))),
+            .filter(|item| seen.insert(uri(item).to_owned())),
     );
     page.offset = 0;
     page.limit = consumed;
@@ -1300,6 +1308,46 @@ mod tests {
     }
 
     #[test]
+    fn missing_or_out_of_order_search_pages_stop_automatic_retries() {
+        let page = |offset| Page {
+            items: vec![Artist {
+                uri: format!("artist-{offset}"),
+                ..Default::default()
+            }],
+            offset,
+            limit: 10,
+            next: Some("next".into()),
+            ..Default::default()
+        };
+        for artists in [None, Some(page(0)), Some(page(20))] {
+            let mut first = SearchResults {
+                artists: Some(page(0)),
+                ..Default::default()
+            };
+            first.append(
+                "artist",
+                SearchResults {
+                    artists,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(first.next_offset("artist"), None);
+            assert_eq!(first.artists.unwrap().items[0].uri, "artist-0");
+        }
+    }
+
+    #[test]
+    fn invalid_offset_never_restarts_pagination_at_zero() {
+        let page = Page::<Artist> {
+            offset: u32::MAX,
+            limit: 1,
+            next: Some("next page".into()),
+            ..Default::default()
+        };
+        assert_eq!(page.next_offset(), None);
+    }
+
+    #[test]
     fn a_search_page_that_adds_nothing_new_ends_the_list() {
         let page = |uris: &[&str], offset: u32| SearchResults {
             artists: Some(Page {
@@ -1318,9 +1366,10 @@ mod tests {
             ..SearchResults::default()
         };
         let mut results = page(&["a", "b"], 0);
-        results.append("artist", page(&["b", "c"], 2));
-        assert_eq!(results.next_offset("artist"), Some(4));
-        results.append("artist", page(&["a", "c"], 4));
+        results.append("artist", page(&["b", "c", "c"], 2));
+        assert_eq!(results.next_offset("artist"), Some(5));
+        assert_eq!(results.artists.as_ref().unwrap().items.len(), 3);
+        results.append("artist", page(&["a", "c"], 5));
         assert_eq!(results.artists.as_ref().unwrap().items.len(), 3);
         assert_eq!(results.next_offset("artist"), None);
     }
