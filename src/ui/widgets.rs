@@ -1821,11 +1821,12 @@ pub struct TrackRow<'a> {
     pub picked: bool,
     /// Every picked-out song in this table, in the order they sit in it, so
     /// the menu can update a destination playlist before Spotify answers.
-    /// Empty where a list does not offer picking.
-    pub picked_songs: &'a [PlayableItem],
+    /// Ask for the slice only on a menu or drag: a large table builds it
+    /// on demand. Empty where a list does not offer picking.
+    pub picked_songs: &'a dyn AsRef<[PlayableItem]>,
     /// The playlist position of each of `picked_songs`, when the list is a
     /// playlist that knows them; empty otherwise.
-    pub picked_positions: &'a [u32],
+    pub picked_positions: &'a dyn AsRef<[u32]>,
     /// This row's position in its playlist, whatever the view's order.
     pub position: Option<u32>,
 }
@@ -2303,7 +2304,12 @@ pub(crate) fn set_row_drag(
     if !(row.item.is_track() && response.drag_started_by(egui::PointerButton::Primary)) {
         return;
     }
-    let items = dragged_items(row.item, row.picked, row.picked_songs);
+    let picked_songs = if row.picked {
+        row.picked_songs.as_ref()
+    } else {
+        &[]
+    };
+    let items = dragged_items(row.item, row.picked, picked_songs);
     // The rows' positions travel with them, so dropped back between
     // their own playlist's rows they move instead of adding copies.
     let source_playlist = match row.context {
@@ -2312,8 +2318,8 @@ pub(crate) fn set_row_drag(
             ..
         } => Some((
             id.clone(),
-            if row.picked && !row.picked_songs.is_empty() {
-                row.picked_positions.to_vec()
+            if !picked_songs.is_empty() {
+                row.picked_positions.as_ref().to_vec()
             } else {
                 row.position.into_iter().collect()
             },
@@ -2983,7 +2989,7 @@ pub(crate) fn row_clicks(
         // Right-clicking one of several picked rows acts on all of
         // them; on anything else it is the ordinary single-song menu,
         // including a picked row that is the only one picked.
-        if row.picked && row.picked_songs.len() > 1 {
+        if row.picked && row.picked_songs.as_ref().len() > 1 {
             // Every picked row shares this table's context, so one
             // editable playlist covers the whole selection, including
             // a sorted or filtered view where removal stays URI-based.
@@ -2998,7 +3004,13 @@ pub(crate) fn row_clicks(
                 } => Some(playlist),
                 _ => None,
             };
-            picked_menu(ui, app, row.picked_songs, row.picked_positions, editable);
+            picked_menu(
+                ui,
+                app,
+                row.picked_songs.as_ref(),
+                row.picked_positions.as_ref(),
+                editable,
+            );
         } else {
             item_menu_at(
                 ui,

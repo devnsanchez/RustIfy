@@ -23,6 +23,12 @@ struct Audio {
     tap: Arc<crate::vis::AudioTap>,
     limiter: crate::limiter::Limiter,
     resampler: Option<crate::resample::Resampler>,
+    // Scratch space owned by this worker. A format change resets the DSP,
+    // but the next block can reuse the storage without retaining its data.
+    output: Vec<f64>,
+    resample_in: Vec<f32>,
+    resample_out: Vec<f32>,
+    tap_samples: Vec<f64>,
     rate: u32,
     process_output: bool,
 }
@@ -38,6 +44,10 @@ impl Audio {
             tap,
             limiter: crate::limiter::Limiter::new(44_100.0),
             resampler: None,
+            output: Vec::new(),
+            resample_in: Vec::new(),
+            resample_out: Vec::new(),
+            tap_samples: Vec::new(),
             rate: 44_100,
             process_output,
         }
@@ -57,12 +67,15 @@ impl Audio {
         if self.rate != rate {
             self.reset(rate);
         }
-        let mut output: Vec<f64> = samples
-            .iter()
-            .map(|v| if v.is_finite() { f64::from(*v) } else { 0.0 })
-            .collect();
+        let finite = samples.iter().map(|&v| if v.is_finite() { v } else { 0.0 });
+        // The Windows observer normally goes straight to the f32 resampler.
+        // Only the EQ and an unresampled tap need the original block in f64.
+        if self.process_output || self.resampler.is_none() {
+            self.output.clear();
+            self.output.extend(finite.clone().map(f64::from));
+        }
         if self.process_output {
-            self.eq.process(&mut output);
+            self.eq.process(&mut self.output);
         }
         // Windows captures after Soloist's volume, so the tap undoes it and
         // the visualizers see the same pre-volume signal as on Mac.
@@ -77,22 +90,28 @@ impl Audio {
         // Only the visualization copy is resampled. The Mac output stays at
         // the tap's native rate. Windows never modifies the audible signal.
         if let Some(resampler) = &mut self.resampler {
-            let copy: Vec<f32> = output.iter().map(|v| *v as f32).collect();
-            let copy: Vec<f64> = resampler
-                .process(&copy)
-                .into_iter()
-                .map(f64::from)
-                .collect();
-            self.tap.push(&copy, tap_gain);
+            self.resample_in.clear();
+            if self.process_output {
+                self.resample_in
+                    .extend(self.output.iter().map(|&v| v as f32));
+            } else {
+                self.resample_in.extend(finite);
+            }
+            self.resample_out.clear();
+            resampler.process_into(&self.resample_in, &mut self.resample_out);
+            self.tap_samples.clear();
+            self.tap_samples
+                .extend(self.resample_out.iter().copied().map(f64::from));
+            self.tap.push(&self.tap_samples, tap_gain);
         } else {
-            self.tap.push(&output, tap_gain);
+            self.tap.push(&self.output, tap_gain);
         }
         if self.process_output {
-            self.limiter.process(&mut output, 1.0);
+            self.limiter.process(&mut self.output, 1.0);
             // Apply volume after the tap and limiter, including held audio.
             // Cubic gain matches the built-in player and PipeWire route.
             let gain = (f64::from(volume.min(100)) / 100.0).powi(3);
-            for (sample, output) in samples.iter_mut().zip(output) {
+            for (sample, &output) in samples.iter_mut().zip(&self.output) {
                 *sample = (output * gain) as f32;
             }
         }
@@ -293,6 +312,44 @@ mod tests {
         audio.process(&mut samples, 44_100, 0);
         assert!(samples.iter().all(|v| *v == 0.1));
         assert!(tap.window(100, 0).iter().all(|v| *v == 0.0));
+    }
+    #[test]
+    fn windows_observer_resamples_only_the_current_block_and_leaves_input_untouched() {
+        let tap = crate::vis::AudioTap::new();
+        let mut audio = Audio::new(crate::eq::shared(), tap.clone(), false);
+        let reference = crate::vis::AudioTap::new();
+        let mut resampler = crate::resample::Resampler::new(48_000, 44_100, 2).unwrap();
+        // Include packets too short to produce output on their own, and vary
+        // the gain so a repeated tail from a previous packet is detectable.
+        for (frames, volume) in [(7, 100), (480, 80), (0, 0), (53, 0), (217, 50), (1, 25)] {
+            let mut samples: Vec<_> = (0..frames * 2)
+                .map(|i| match i % 47 {
+                    5 => f32::NAN,
+                    13 => f32::INFINITY,
+                    24 => f32::NEG_INFINITY,
+                    n => (n as f32 - 20.0) / 128.0,
+                })
+                .collect();
+            let original: Vec<_> = samples.iter().map(|v| v.to_bits()).collect();
+            let clean: Vec<_> = samples
+                .iter()
+                .map(|&v| if v.is_finite() { v } else { 0.0 })
+                .collect();
+            let converted: Vec<_> = resampler
+                .process(&clean)
+                .into_iter()
+                .map(f64::from)
+                .collect();
+            let gain = if volume == 0 {
+                0.0
+            } else {
+                soloist_gain(volume).recip() as f32
+            };
+            reference.push(&converted, gain);
+            audio.process(&mut samples, 48_000, volume);
+            assert!(samples.iter().map(|v| v.to_bits()).eq(original));
+            assert_eq!(tap.window(1024, 0), reference.window(1024, 0));
+        }
     }
     #[test]
     fn pause_and_format_changes_clear_old_audio() {

@@ -1169,6 +1169,41 @@ fn song_table_state_id() -> egui::Id {
     egui::Id::unique("spotifast-song-table")
 }
 
+/// A selection belongs to this frame's view. Keep the row numbers cheap to
+/// read while painting. Only a menu or drag needs owned copies of every
+/// song and its nested album, artists and artwork.
+struct PickedRows<'t, 'a> {
+    table: &'t Table<'a>,
+    rows: &'t std::collections::BTreeSet<usize>,
+    item_index: &'t dyn Fn(usize) -> Option<usize>,
+    songs: std::cell::OnceCell<Vec<PlayableItem>>,
+    positions: std::cell::OnceCell<Vec<u32>>,
+}
+
+impl PickedRows<'_, '_> {
+    fn items(&self) -> impl Iterator<Item = &PlayableItem> {
+        self.rows
+            .iter()
+            .filter_map(|row| (self.item_index)(*row))
+            .filter_map(|index| self.table.items.get(index))
+            .map(|(item, _, _)| item)
+            .filter(|item| !item.uri().is_empty())
+    }
+}
+
+impl AsRef<[PlayableItem]> for PickedRows<'_, '_> {
+    fn as_ref(&self) -> &[PlayableItem] {
+        self.songs.get_or_init(|| self.items().cloned().collect())
+    }
+}
+
+impl AsRef<[u32]> for PickedRows<'_, '_> {
+    fn as_ref(&self) -> &[u32] {
+        self.positions
+            .get_or_init(|| picked_positions(self.table, self.rows, self.item_index))
+    }
+}
+
 /// What every row of a song table reads, the same for every row.
 #[derive(Clone, Copy)]
 struct SongRowsView<'t, 'a> {
@@ -1177,9 +1212,7 @@ struct SongRowsView<'t, 'a> {
     item_index: &'t dyn Fn(usize) -> Option<usize>,
     context: &'t RowContext,
     view_positions: Option<&'t [Option<usize>]>,
-    picked: &'t std::collections::BTreeSet<usize>,
-    picked_songs: &'t [PlayableItem],
-    picked_positions: &'t [u32],
+    picked: &'t PickedRows<'t, 'a>,
     sort: Option<TableSort>,
     show_cover: bool,
     /// The date added's column, among the columns given to the table: a
@@ -1275,9 +1308,9 @@ impl<'t> SongRowsView<'t, '_> {
             compact: false,
             thin: self.thin,
             shift: drawn.shift,
-            picked: self.picked.contains(&drawn.row),
-            picked_songs: self.picked_songs,
-            picked_positions: self.picked_positions,
+            picked: self.picked.rows.contains(&drawn.row),
+            picked_songs: self.picked,
+            picked_positions: self.picked,
             position: playlist_position(self.table, drawn.index),
         }
     }
@@ -1564,7 +1597,7 @@ impl fastframe_ui::TableDelegate for SongRows<'_, '_> {
     fn is_selected(&self, slot: usize) -> bool {
         self.view
             .slot(slot)
-            .is_ok_and(|row| self.view.picked.contains(&row))
+            .is_ok_and(|row| self.view.picked.rows.contains(&row))
     }
 
     fn is_current(&self, slot: usize) -> bool {
@@ -1957,15 +1990,13 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
     }
     let picked: std::collections::BTreeSet<usize> =
         app.picked_rows(&table.page).cloned().unwrap_or_default();
-    // Keep complete rows for immediate optimistic playlist additions.
-    let picked_songs: Vec<PlayableItem> = picked
-        .iter()
-        .filter_map(|row| item_index(*row))
-        .filter_map(|index| table.items.get(index))
-        .filter(|(item, _, _)| !item.uri().is_empty())
-        .map(|(item, _, _)| item.clone())
-        .collect();
-    let picked_positions = picked_positions(&table, &picked, &item_index);
+    let selection = PickedRows {
+        rows: &picked,
+        table: &table,
+        item_index: &item_index,
+        songs: Default::default(),
+        positions: Default::default(),
+    };
     let mut pick = None;
     let mut row_responses = Vec::new();
     // The table's answer, which scrolls the page to a row the keys reach.
@@ -1983,9 +2014,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
             item_index: &item_index,
             context: &context,
             view_positions: entry.view_uris.as_ref().map(|_| &entry.view_positions[..]),
-            picked: &picked,
-            picked_songs: &picked_songs,
-            picked_positions: &picked_positions,
+            picked: &selection,
             sort,
             show_cover,
             added_column: columns
@@ -2200,7 +2229,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
     if let Some((row, asked)) = pick {
         app.pick_row(&table.page, &view, row, asked, rows);
     }
-    list_shortcuts(ui, app, &table, &view, rows, &item_index, picked_songs);
+    list_shortcuts(ui, app, &view, rows, &selection);
     // Escape clears the current selection.
     if !picked.is_empty() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
         app.clear_picked_rows();
@@ -2306,19 +2335,16 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
 fn list_shortcuts(
     ui: &egui::Ui,
     app: &mut App,
-    table: &Table<'_>,
     view: &str,
     rows: usize,
-    item_index: &dyn Fn(usize) -> Option<usize>,
-    picked_songs: Vec<PlayableItem>,
+    selection: &PickedRows<'_, '_>,
 ) {
-    let picked_positions = app
-        .picked_rows(&table.page)
-        .map(|picked| picked_positions(table, picked, item_index))
-        .unwrap_or_default();
     if ui.ctx().text_edit_focused() || app.dialog.is_some() {
         return;
     }
+    let table = selection.table;
+    let item_index = selection.item_index;
+    let has_songs = selection.items().next().is_some();
     let editable = match &table.context {
         RowContext::Context {
             editable_playlist: Some((id, _)),
@@ -2333,14 +2359,12 @@ fn list_shortcuts(
     let can_delete = editable.is_some()
         && app.picked_rows(&table.page).is_some()
         && !egui::Popup::is_any_open(ui.ctx());
-    let queue_keys = !picked_songs.is_empty() && !egui::Popup::is_any_open(ui.ctx());
+    let queue_keys = has_songs && !egui::Popup::is_any_open(ui.ctx());
     let (select_all, cut, copy, pasted, delete, queue, play_next) = ui.input_mut(|input| {
         // The platform's Cut, Copy and Paste keys arrive as these events,
         // not as key presses.
-        let cut = editable.is_some()
-            && !picked_songs.is_empty()
-            && input.events.contains(&egui::Event::Cut);
-        let copy = !picked_songs.is_empty() && input.events.contains(&egui::Event::Copy);
+        let cut = editable.is_some() && has_songs && input.events.contains(&egui::Event::Cut);
+        let copy = has_songs && input.events.contains(&egui::Event::Copy);
         let pasted = editable.as_ref().and_then(|_| {
             input.events.iter().find_map(|event| match event {
                 egui::Event::Paste(text) => Some(text.clone()),
@@ -2368,20 +2392,27 @@ fn list_shortcuts(
     });
     // As the selection's menu: local files queue only on this computer's
     // player, and the others in the selection still go.
-    let queueable = picked_songs.iter().any(|song| app.can_queue(song.uri()));
+    let queueable = (queue || play_next) && selection.items().any(|song| app.can_queue(song.uri()));
     if queue && queueable {
         app.actions.push(Action::QueueMany {
-            songs: picked_songs
-                .iter()
+            songs: selection
+                .items()
                 .map(|song| (song.uri().to_string(), song.name().to_string()))
                 .collect(),
         });
     }
     if play_next && queueable && app.queue_locally_reorderable() {
         app.actions.push(Action::PlayNext {
-            items: picked_songs.clone(),
+            items: selection.items().cloned().collect(),
         });
     }
+    let picked_positions = if delete || cut {
+        app.picked_rows(&table.page)
+            .map(|picked| picked_positions(table, picked, item_index))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     if select_all {
         let all = (0..rows)
             .filter(|row| {
@@ -2409,18 +2440,20 @@ fn list_shortcuts(
         });
     }
     if let (true, Some(playlist_id)) = (cut, &editable) {
-        let uris = picked_songs
-            .iter()
+        let uris = selection
+            .items()
             .map(|song| song.uri().to_string())
             .collect();
-        app.actions.push(Action::CopySongs(picked_songs));
+        app.actions
+            .push(Action::CopySongs(selection.items().cloned().collect()));
         app.actions.push(Action::RemoveFromPlaylist {
             playlist_id: playlist_id.clone(),
             uris,
             positions: picked_positions,
         });
     } else if copy {
-        app.actions.push(Action::CopySongs(picked_songs));
+        app.actions
+            .push(Action::CopySongs(selection.items().cloned().collect()));
     }
     if let (Some(playlist_id), Some(text)) = (editable, pasted) {
         app.actions.push(Action::PasteSongs { playlist_id, text });
@@ -2834,6 +2867,9 @@ fn view_indices(
     needle: &str,
     sort: Option<TableSort>,
 ) -> Vec<usize> {
+    // Reuse the search text across rows. The separators are significant:
+    // searches can span the title, credited artists and album.
+    let mut haystack = String::new();
     let mut visible: Vec<usize> = items
         .iter()
         .enumerate()
@@ -2844,20 +2880,27 @@ fn view_indices(
             if needle.is_empty() {
                 return true;
             }
-            let haystack = match item {
-                PlayableItem::Track(track) => format!(
-                    "{} {} {}",
-                    track.name,
-                    track.artist_names(),
-                    track
-                        .album
-                        .as_ref()
-                        .map(|album| album.name.as_str())
-                        .unwrap_or("")
-                ),
-                PlayableItem::Episode(episode) => episode.name.clone(),
-            };
-            haystack.to_lowercase().contains(needle)
+            haystack.clear();
+            haystack.push_str(item.name());
+            if let PlayableItem::Track(track) = item {
+                haystack.push(' ');
+                for (i, artist) in track.artists.iter().enumerate() {
+                    if i != 0 {
+                        haystack.push_str(", ");
+                    }
+                    haystack.push_str(&artist.name);
+                }
+                haystack.push(' ');
+                if let Some(album) = &track.album {
+                    haystack.push_str(&album.name);
+                }
+            }
+            if haystack.is_ascii() {
+                haystack.make_ascii_lowercase();
+                haystack.contains(needle)
+            } else {
+                haystack.to_lowercase().contains(needle)
+            }
         })
         .map(|(index, _)| index)
         .collect();
@@ -2892,7 +2935,7 @@ fn view_indices(
                     .unwrap_or_default()
                     .to_lowercase()
             }),
-            SortColumn::Plays => visible.sort_by_key(|&index| {
+            SortColumn::Plays => visible.sort_by_cached_key(|&index| {
                 let count = play_counts.get(items[index].0.uri()).copied();
                 let count_key = count.unwrap_or_default();
                 (
@@ -3927,21 +3970,22 @@ pub(super) fn liked_row(saved: &crate::api::models::SavedTrack) -> TableItem {
 
 /// Liked Songs' rows and where each one shows in the list: the songs from the
 /// top, then the pages further down that were scrolled to.
-fn liked_rows(app: &mut App) -> (Arc<Vec<TableItem>>, Arc<Vec<usize>>) {
+fn liked_rows(app: &mut App) -> LikedRows {
     let page = Page::LikedSongs;
     let revision = app.library.liked.revision;
     let names = app.user_names_revision;
     if let Some(items) = table_items_hit(app, &page, revision, revision, names)
         && let Some(positions) = app.table_rows[&page].playlist_positions.clone()
     {
-        return (items, positions);
+        return (items, positions, app.table_rows[&page].playlist_duration_ms);
     }
     if let Some(rows) = extend_liked_rows(app, revision, names) {
         return rows;
     }
     let liked = &app.library.liked;
     let from_top = liked.items.len();
-    let rows = liked.loaded().map(liked_row).collect();
+    let rows: Vec<_> = liked.loaded().map(liked_row).collect();
+    let duration_ms = total_duration(&rows);
     let positions: Arc<Vec<usize>> = Arc::new(
         (0..from_top)
             .chain(liked.windows.iter().flat_map(|(start, items)| {
@@ -3954,12 +3998,13 @@ fn liked_rows(app: &mut App) -> (Arc<Vec<TableItem>>, Arc<Vec<usize>>) {
     if let Some(cached) = app.table_rows.get_mut(&page) {
         cached.playlist_positions = Some(Arc::clone(&positions));
         cached.playlist_raw_count = from_top;
+        cached.playlist_duration_ms = duration_ms;
     }
-    (items, positions)
+    (items, positions, duration_ms)
 }
 
-/// The rows of Liked Songs that are loaded, and the place each has in it.
-type LikedRows = (Arc<Vec<TableItem>>, Arc<Vec<usize>>);
+/// Loaded Liked Songs, their positions and their combined duration in ms.
+type LikedRows = (Arc<Vec<TableItem>>, Arc<Vec<usize>>, u64);
 
 /// A page that only adds songs after the ones from the top adds their rows to
 /// the cached rows, rather than every row being made again for each page.
@@ -3982,18 +4027,35 @@ fn extend_liked_rows(app: &mut App, revision: u64, names: u64) -> Option<LikedRo
     let positions = cached.playlist_positions.as_mut()?;
     Arc::make_mut(positions).splice(held..held, held..from_top);
     let positions = Arc::clone(positions);
+    cached.playlist_duration_ms += total_duration(&rows);
+    let duration_ms = cached.playlist_duration_ms;
     Arc::make_mut(&mut cached.items).splice(held..held, rows);
     cached.playlist_raw_count = from_top;
     cached.generation = revision;
     cached.items_revision = revision;
     let items = Arc::clone(&cached.items);
     app.retain_table_rows(&Page::LikedSongs);
-    Some((items, positions))
+    Some((items, positions, duration_ms))
+}
+
+fn liked_context(collection_uri: Option<String>, items: &[TableItem]) -> RowContext {
+    match collection_uri {
+        Some(uri) => RowContext::Context {
+            uri,
+            editable_playlist: None,
+        },
+        None => RowContext::Uris(
+            items
+                .iter()
+                .map(|(item, _, _)| item.uri().to_string())
+                .collect(),
+        ),
+    }
 }
 
 pub fn liked(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let (items, positions) = liked_rows(app);
+    let (items, positions, duration_ms) = liked_rows(app);
     if items.is_empty() && !app.network_reachable {
         widgets::empty_state(
             ui,
@@ -4015,7 +4077,7 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
         .unwrap_or_default();
     let locale = app.locale;
     let count_text = if app.library.liked.is_complete() {
-        songs_and_duration(locale, total, total_duration(&items))
+        songs_and_duration(locale, total, duration_ms)
     } else {
         song_count(locale, total)
     };
@@ -4077,18 +4139,7 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
         actions_row(app, ui, actions, Some(&mut filter));
     }
     ui.data_mut(|data| data.insert_temp(filter_id, filter.clone()));
-    let uris: Arc<[String]> = items
-        .iter()
-        .map(|(item, _, _)| item.uri().to_string())
-        .collect::<Vec<_>>()
-        .into();
-    let context = match collection_uri {
-        Some(uri) => RowContext::Context {
-            uri,
-            editable_playlist: None,
-        },
-        None => RowContext::Uris(uris),
-    };
+    let context = liked_context(collection_uri, &items);
     let loading = app.library.liked.loading;
     let error = app.library.liked.error.clone();
     let from_top = app.library.liked.items.len();
@@ -5911,6 +5962,108 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn filtering_preserves_unicode_and_boundaries_between_fields() {
+        let mut items = make_test_tracks();
+        let PlayableItem::Track(track) = &mut items[0].0 else {
+            unreachable!();
+        };
+        track.name = "Étoile".into();
+        track.artists[0].name = "Алиса".into();
+        items.push((
+            PlayableItem::Episode(crate::api::models::Episode {
+                uri: "spotify:episode:test".into(),
+                name: "ÉPISODE".into(),
+                ..Default::default()
+            }),
+            None,
+            None,
+        ));
+        let filter = |needle| view_indices(&items, &HashMap::new(), needle, None);
+        assert_eq!(filter("étoile алиса, feat artist 0 a night"), [0]);
+        assert_eq!(filter("animal soda stereo, feat artist 1 cancion"), [1]);
+        assert_eq!(filter("épisode"), [4]);
+    }
+
+    #[test]
+    fn selection_builds_full_rows_only_for_a_requested_action() {
+        let items = make_test_tracks();
+        let table = Table {
+            items: &items,
+            row_offset: 20,
+            pagination: None,
+            context: RowContext::Context {
+                uri: "spotify:playlist:test".into(),
+                editable_playlist: None,
+            },
+            editable_playlist_name: None,
+            show_album: true,
+            show_cover: true,
+            show_added: false,
+            show_added_by: false,
+            show_plays: false,
+            page: Page::Playlist("test".into()),
+            loading: false,
+            error: None,
+            can_load_more: false,
+            filter: "",
+            items_revision: 0,
+            plays_shown_rows: false,
+        };
+        let selection = PickedRows {
+            table: &table,
+            rows: &[0, 1, 2].into_iter().collect(),
+            item_index: &|row| [Some(3), None, Some(1)][row],
+            songs: Default::default(),
+            positions: Default::default(),
+        };
+        assert!(selection.items().next().is_some());
+        assert!(selection.songs.get().is_none());
+        assert!(selection.positions.get().is_none());
+        let songs: &[PlayableItem] = selection.as_ref();
+        assert_eq!(songs, [items[3].0.clone(), items[1].0.clone()]);
+        let positions: &[u32] = selection.as_ref();
+        assert_eq!(positions, [23, 21]);
+    }
+
+    #[test]
+    fn liked_duration_and_playback_context_follow_the_cached_rows() {
+        let mut app = test_app();
+        app.backend.set_offline(true);
+        let song = |id, duration_ms| crate::api::models::SavedTrack {
+            track: Track {
+                uri: format!("spotify:track:{id}"),
+                duration_ms,
+                ..Default::default()
+            },
+            added_at: None,
+        };
+        app.library.liked.items = vec![song(1, 12), song(2, 34)];
+        let (items, _, duration) = liked_rows(&mut app);
+        assert_eq!(duration, 46);
+        let (again, _, duration) = liked_rows(&mut app);
+        assert!(Arc::ptr_eq(&items, &again));
+        assert_eq!(duration, 46);
+        let uri = "spotify:user:test:collection".to_owned();
+        assert_eq!(
+            liked_context(Some(uri.clone()), &items),
+            RowContext::Context {
+                uri,
+                editable_playlist: None,
+            }
+        );
+        assert_eq!(
+            liked_context(None, &items),
+            RowContext::Uris(Arc::from([
+                "spotify:track:1".to_string(),
+                "spotify:track:2".to_string(),
+            ]))
+        );
+        app.library.liked.items[1] = song(3, 56);
+        app.library.liked.revision += 1;
+        assert_eq!(liked_rows(&mut app).2, 68);
     }
 
     #[test]

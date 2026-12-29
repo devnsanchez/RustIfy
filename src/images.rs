@@ -245,11 +245,10 @@ impl ArtLoader {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
             let mut failed: Vec<String> = Vec::new();
-            let mut held: Vec<(String, Instant, usize)> = Vec::new();
+            // Borrow the keys while the entries are locked. Usually all
+            // covers fit, and only the URLs we actually evict need a copy.
+            let mut held = Vec::with_capacity(entries.len());
             for (url, entry) in entries.iter() {
-                let scaled: usize = textures
-                    .get(url)
-                    .map_or(0, |copies| copies.values().map(|copy| copy.bytes).sum());
                 match entry {
                     // Forget failures so a later request can retry.
                     Entry::Failed(_) => failed.push(url.clone()),
@@ -258,7 +257,10 @@ impl ArtLoader {
                         retained,
                         ..
                     } => {
-                        held.push((url.clone(), *last_used, *retained + scaled));
+                        let scaled: usize = textures
+                            .get(url)
+                            .map_or(0, |copies| copies.values().map(|copy| copy.bytes).sum());
+                        held.push((url.as_str(), *last_used, *retained + scaled));
                     }
                     Entry::Pending => {}
                 }
@@ -436,6 +438,9 @@ impl ArtLoader {
 fn superseded(textures: &mut HashMap<String, HashMap<String, PaintedCopy>>) -> Vec<String> {
     let mut letting_go = Vec::new();
     for copies in textures.values_mut() {
+        if copies.len() < 2 {
+            continue;
+        }
         let Some(latest) = copies.values().map(|copy| copy.painted).max() else {
             continue;
         };
@@ -473,7 +478,7 @@ fn nearest<'a>(uris: impl Iterator<Item = &'a str>, pixels: u32) -> Option<&'a s
 /// which is why the budget is generous: being roughly right about which
 /// to drop only matters once there is far more artwork than any window
 /// is showing.
-fn over_budget(mut held: Vec<(String, Instant, usize)>, budget: usize) -> Vec<String> {
+fn over_budget(mut held: Vec<(&str, Instant, usize)>, budget: usize) -> Vec<String> {
     let mut total: usize = held.iter().map(|(_, _, bytes)| bytes).sum();
     if total <= budget {
         return Vec::new();
@@ -485,7 +490,7 @@ fn over_budget(mut held: Vec<(String, Instant, usize)>, budget: usize) -> Vec<St
             break;
         }
         total = total.saturating_sub(bytes);
-        letting_go.push(url);
+        letting_go.push(url.to_owned());
     }
     letting_go
 }
@@ -864,8 +869,11 @@ fn hue(rgb: [u8; 3]) -> f32 {
 /// colours, each weighed toward vivid mid-tones so black borders and white
 /// text lose, with the bucket's average colour.
 fn art_buckets(decoded: &image::DynamicImage) -> Option<Vec<(u64, [u8; 3])>> {
-    let small = decoded.thumbnail(48, 48).to_rgb8();
-    let mut buckets: HashMap<(u8, u8, u8), (u64, [u64; 3])> = HashMap::new();
+    let small = decoded.thumbnail(48, 48).into_rgb8();
+    // Four bits per channel give exactly 4096 keys. Index only the populated
+    // buckets, so a nearly solid cover needs just a few sums and no hashing.
+    let mut index = [u16::MAX; 16 * 16 * 16];
+    let mut buckets = Vec::new();
     for pixel in small.pixels() {
         let [r, g, b] = pixel.0;
         let (max, min) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
@@ -874,19 +882,20 @@ fn art_buckets(decoded: &image::DynamicImage) -> Option<Vec<(u64, [u8; 3])>> {
         // Weight toward vivid mid-tones so black borders and white text lose.
         let weight = (1.0 + saturation * 6.0) * (1.0 - (lightness - 0.5).abs() * 1.4).max(0.05);
         let weight = (weight * 100.0) as u64;
-        let key = (r >> 4, g >> 4, b >> 4);
-        let bucket = buckets.entry(key).or_insert((0, [0, 0, 0]));
+        let key = (usize::from(r >> 4) << 8) | (usize::from(g >> 4) << 4) | usize::from(b >> 4);
+        let slot = &mut index[key];
+        if *slot == u16::MAX {
+            *slot = buckets.len() as u16;
+            buckets.push((key, (0, [0, 0, 0])));
+        }
+        let bucket = &mut buckets[usize::from(*slot)].1;
         bucket.0 += weight;
         bucket.1[0] += r as u64 * weight;
         bucket.1[1] += g as u64 * weight;
         bucket.1[2] += b as u64 * weight;
     }
-    let mut buckets: Vec<_> = buckets
-        .into_iter()
-        .filter(|(_, (weight, _))| *weight > 0)
-        .collect();
-    // The key settles ties, so a cover always gives the same colours.
-    buckets.sort_by(|(a_key, (a, _)), (b_key, (b, _))| b.cmp(a).then(a_key.cmp(b_key)));
+    // The key settles ties in the same order as the RGB channels.
+    buckets.sort_unstable_by(|(a_key, (a, _)), (b_key, (b, _))| b.cmp(a).then(a_key.cmp(b_key)));
     let buckets: Vec<_> = buckets
         .into_iter()
         .map(|(_, (weight, sum))| (weight, sum.map(|channel| (channel / weight) as u8)))
@@ -1132,11 +1141,17 @@ fn blurred_background(bytes: &[u8], sigma: f32) -> Option<egui::ColorImage> {
 }
 
 fn blurred_image(image: image::DynamicImage, sigma: f32) -> egui::ColorImage {
-    let image = image.thumbnail(256, 256).blur(sigma).to_rgba8();
-    egui::ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
-    )
+    cover_image(image.thumbnail(256, 256).blur(sigma))
+}
+
+/// Read RGB and RGBA pixels straight from the decoded buffer. Expanding
+/// RGB or cloning RGBA first costs an extra four bytes per pixel.
+fn cover_image(image: image::DynamicImage) -> egui::ColorImage {
+    let size = [image.width() as usize, image.height() as usize];
+    match image {
+        image::DynamicImage::ImageRgb8(rgb) => egui::ColorImage::from_rgb(size, rgb.as_raw()),
+        other => egui::ColorImage::from_rgba_unmultiplied(size, other.into_rgba8().as_raw()),
+    }
 }
 
 /// Decodes artwork, within the same bounds as every other decode here.
@@ -1176,16 +1191,11 @@ fn scaled(image: image::DynamicImage, pixels: u32) -> egui::ColorImage {
         };
         // Through DynamicImage, whose resize is compiled in the image crate
         // and so optimised even in a development build of this one.
-        image
-            .resize_exact(width, height, image::imageops::FilterType::Lanczos3)
-            .to_rgba8()
+        image.resize_exact(width, height, image::imageops::FilterType::Lanczos3)
     } else {
-        image.to_rgba8()
+        image
     };
-    egui::ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
-    )
+    cover_image(image)
 }
 
 /// How many covers are scaled at once. Each takes a core while it lasts. A
@@ -2353,6 +2363,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn equal_weight_buckets_keep_rgb_order_even_when_painted_in_reverse() {
+        let colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+        let image = image::RgbImage::from_fn(48, 48, |x, _| image::Rgb(colours[(x % 3) as usize]));
+        let buckets = art_buckets(&image.into()).unwrap();
+        let sorted: Vec<_> = buckets.into_iter().map(|(_, rgb)| rgb).collect();
+        assert_eq!(sorted, [colours[2], colours[1], colours[0]]);
+    }
+
     fn cover_png(image: &image::RgbImage) -> Vec<u8> {
         let mut bytes = Vec::new();
         image
@@ -2476,13 +2495,13 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    fn held(items: &[(&str, u64, usize)]) -> Vec<(String, Instant, usize)> {
+    fn held<'a>(items: &[(&'a str, u64, usize)]) -> Vec<(&'a str, Instant, usize)> {
         let base = Instant::now();
         items
             .iter()
             .map(|(url, age_secs, bytes)| {
                 (
-                    (*url).to_string(),
+                    *url,
                     base - std::time::Duration::from_secs(*age_secs),
                     *bytes,
                 )
@@ -2645,6 +2664,25 @@ mod tests {
         assert_eq!(cover_pixels(64.0), 64);
         assert_eq!(cover_pixels(65.5), 96);
         assert_eq!(cover_pixels(0.0), 32);
+    }
+
+    #[test]
+    fn cover_pixels_match_rgba_conversion_including_transparency() {
+        let images = [
+            image::RgbImage::from_pixel(3, 2, image::Rgb([21, 166, 42])).into(),
+            image::RgbaImage::from_fn(3, 2, |x, _| {
+                image::Rgba([90, 150, 200, [0, 128, 255][x as usize]])
+            })
+            .into(),
+            image::DynamicImage::new_luma16(3, 2),
+        ];
+        for image in images {
+            let expected =
+                egui::ColorImage::from_rgba_unmultiplied([3, 2], image.to_rgba8().as_raw());
+            let actual = cover_image(image);
+            assert_eq!(actual.resolution(), expected.resolution());
+            assert_eq!(actual.pixels(), expected.pixels());
+        }
     }
 
     /// A cover is scaled down with a filter that keeps fine detail, and

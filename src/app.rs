@@ -2656,7 +2656,10 @@ impl App {
         {
             return Some(intent.uri.clone());
         }
-        self.now_playing().map(|now| now.uri)
+        match &self.frame_now {
+            Some(now) => Some(now.uri.clone()),
+            None => self.now_playing().map(|now| now.uri),
+        }
     }
 
     /// Whether a row holding `uri` may show as the current song. A song
@@ -2855,7 +2858,14 @@ impl App {
         {
             return playing;
         }
-        self.now_playing().is_some_and(|now| now.playing)
+        self.frame_playing()
+    }
+
+    fn frame_playing(&self) -> bool {
+        self.frame_now.as_ref().map_or_else(
+            || self.now_playing().is_some_and(|now| now.playing),
+            |now| now.playing,
+        )
     }
 
     pub fn playing_context_shuffle(&self) -> bool {
@@ -3847,6 +3857,7 @@ impl App {
                                 None
                             }
                         });
+                        self.library.sidebar = None;
                         self.rootlist = rootlist.entries;
                         self.editable_by_grant = rootlist.editable;
                         if let Some(account_id) = account_id {
@@ -3925,6 +3936,7 @@ impl App {
                     result,
                 } => self.receive_play_counts(uri, generation, result),
                 Event::AudiobookShows(uris) => {
+                    self.library.sidebar = None;
                     self.audiobook_shows.extend(uris);
                 }
                 Event::SubscriberOnlyEpisodes(uris) => {
@@ -3953,6 +3965,7 @@ impl App {
                 } => self.receive_prerelease_saved(&uri, saved, generation, result),
                 Event::AlbumType { uri, result } => match result {
                     Ok(true) => {
+                        self.library.sidebar = None;
                         self.confirmed_ep_albums.insert(uri);
                     }
                     Ok(false) => {}
@@ -4352,6 +4365,7 @@ impl App {
                 self.local_playback = LocalPlayback::Unavailable;
                 self.remote = None;
                 self.drop_held_requests();
+                self.library.sidebar = None;
                 self.rootlist.clear();
                 self.rootlist_cache = None;
                 self.device_history = Default::default();
@@ -5565,11 +5579,13 @@ impl App {
         }
         if self.soloist_view() == SoloistView::Loading {
             let waited = self.soloist_status_at.elapsed();
-            if self.is_connected() && waited >= SOLOIST_LOADING_GRACE {
+            if waited < SOLOIST_LOADING_GRACE {
+                ctx.request_repaint_after(SOLOIST_LOADING_GRACE - waited);
+            } else if self.is_connected() {
                 self.soloist_settled = true;
-            } else {
-                ctx.request_repaint_after(SOLOIST_LOADING_GRACE.saturating_sub(waited));
             }
+            // After the grace period the connection event itself wakes us.
+            // A zero delay here spins continuously while signed out.
         } else if self.soloist_recovering()
             && self.soloist_status_at.elapsed() < SOLOIST_PAIRING_GRACE
         {
@@ -5833,9 +5849,7 @@ impl App {
         // The resume point moves while music plays, and nothing else marks the
         // session for saving then. Refresh it now and again so a session that
         // ends without a goodbye (a shutdown, a crash) resumes close by.
-        if self.now_playing().is_some_and(|now| now.playing)
-            && self.last_session_save.elapsed() > SESSION_REFRESH
-        {
+        if self.last_session_save.elapsed() > SESSION_REFRESH && self.frame_playing() {
             self.session_dirty = true;
         }
         if self.session_dirty && self.last_session_save.elapsed() > SAVE_SETTLE {
@@ -5915,39 +5929,44 @@ impl App {
     /// Syncs MilkDrop settings and receives window state and commands.
     #[cfg(feature = "milkdrop")]
     fn sync_milkdrop(&mut self, ctx: &egui::Context) {
-        let presets = self.dirs.milkdrop_dir();
-        let open = self.plain_milkdrop_wanted();
-        let size = self.settings.milkdrop_size;
-        let pos = self.milkdrop_pos;
-        let fullscreen = self.settings.milkdrop_fullscreen;
-        let fps = crate::power::milkdrop_fps(self.power.conditions(), self.settings.milkdrop_fps);
-        let seconds = self.settings.milkdrop_seconds;
-        let scale = self.settings.milkdrop_scale.max(1);
-        // Track metadata shown when the song changes.
-        let song = self.now_playing().filter(|now| !now.resuming).map(|now| {
-            // Title, artist, and album.
-            vec![
-                now.title.clone(),
-                now.subtitle.clone(),
-                now.album_name.clone(),
-            ]
-        });
-        if self.milkdrop_host.is_none() {
-            let tap = std::sync::Arc::clone(&self.winamp.tap);
-            self.milkdrop_host = Some(crate::milkdrop::host::Host::new(tap));
-        }
-        let poll = {
-            let host = self.milkdrop_host.as_mut().expect("the host was just made");
-            if open {
-                if !host.is_running() {
-                    host.open(&presets, size, pos, fullscreen, fps, seconds, scale);
-                }
-                host.update(fps, seconds, scale);
-                host.song(song);
-            } else if host.is_running() {
+        let poll = if self.plain_milkdrop_wanted() {
+            let fps =
+                crate::power::milkdrop_fps(self.power.conditions(), self.settings.milkdrop_fps);
+            let seconds = self.settings.milkdrop_seconds;
+            let scale = self.settings.milkdrop_scale.max(1);
+            let song = self
+                .now_playing()
+                .filter(|now| !now.resuming)
+                .map(|now| vec![now.title, now.subtitle, now.album_name]);
+            let host = self.milkdrop_host.get_or_insert_with(|| {
+                crate::milkdrop::host::Host::new(std::sync::Arc::clone(&self.winamp.tap))
+            });
+            if !host.is_running() {
+                host.open(
+                    &self.dirs.milkdrop_dir(),
+                    self.settings.milkdrop_size,
+                    self.milkdrop_pos,
+                    self.settings.milkdrop_fullscreen,
+                    fps,
+                    seconds,
+                    scale,
+                );
+            }
+            host.update(fps, seconds, scale);
+            host.song(song);
+            host.poll()
+        } else if let Some(host) = &mut self.milkdrop_host {
+            if host.is_running() {
                 host.close();
             }
+            // Drain final size, position, and commands even after closing.
             host.poll()
+        } else {
+            // A framed or embedded visualizer can still need its wake.
+            if self.settings.milkdrop_open {
+                ctx.request_repaint_after(Duration::from_millis(300));
+            }
+            return;
         };
         if poll.closed {
             self.settings.milkdrop_open = false;
@@ -7087,58 +7106,59 @@ impl App {
         self.taskbar_hiding_supported || self.windows_controls_visible()
     }
 
-    fn sync_media_controls(&mut self, ctx: &egui::Context) {
-        let art_file = self
-            .now_playing()
-            .and_then(|now| now.art_url)
-            .and_then(|url| self.media_art_file(ctx, &url));
-        let state = match self.now_playing() {
-            Some(now) => MediaState {
-                // Still loading reads as paused: Play resumes it.
-                playback: if now.playing {
-                    MediaPlayback::Playing
-                } else {
-                    MediaPlayback::Paused
+    fn sync_media_controls(&mut self, ctx: &egui::Context, playback: Option<&NowPlaying>) {
+        if self.media_controls.is_some() {
+            let art_file = playback
+                .and_then(|now| now.art_url.as_deref())
+                .and_then(|url| self.media_art_file(ctx, url));
+            let state = match playback {
+                Some(now) => MediaState {
+                    // Still loading reads as paused: Play resumes it.
+                    playback: if now.playing {
+                        MediaPlayback::Playing
+                    } else {
+                        MediaPlayback::Paused
+                    },
+                    track: Some(MediaTrack {
+                        id: now.uri.clone(),
+                        title: now.title.clone(),
+                        artists: now
+                            .artists
+                            .iter()
+                            .map(|artist| artist.name.clone())
+                            .collect(),
+                        album: now.album_name.clone(),
+                        duration: Some(Duration::from_millis(u64::from(now.duration_ms))),
+                        art_file,
+                        art_url: now
+                            .art_url
+                            .clone()
+                            .filter(|url| !url.starts_with(crate::local_tags::ART_SCHEME)),
+                        url: Some(now.uri.clone()),
+                        ..MediaTrack::default()
+                    }),
+                    position: Duration::from_millis(u64::from(now.position_ms)),
+                    volume: Some(f64::from(now.volume_percent) / 100.0),
+                    shuffle: Some(now.shuffle),
+                    repeat: Some(match now.repeat {
+                        RepeatMode::Off => MediaRepeat::Off,
+                        RepeatMode::Track => MediaRepeat::Track,
+                        RepeatMode::Context => MediaRepeat::Playlist,
+                    }),
+                    ..MediaState::default()
                 },
-                track: Some(MediaTrack {
-                    id: now.uri.clone(),
-                    title: now.title.clone(),
-                    artists: now
-                        .artists
-                        .iter()
-                        .map(|artist| artist.name.clone())
-                        .collect(),
-                    album: now.album_name.clone(),
-                    duration: Some(Duration::from_millis(u64::from(now.duration_ms))),
-                    art_file,
-                    art_url: now
-                        .art_url
-                        .clone()
-                        .filter(|url| !url.starts_with(crate::local_tags::ART_SCHEME)),
-                    url: Some(now.uri.clone()),
-                    ..MediaTrack::default()
-                }),
-                position: Duration::from_millis(u64::from(now.position_ms)),
-                volume: Some(f64::from(now.volume_percent) / 100.0),
-                shuffle: Some(now.shuffle),
-                repeat: Some(match now.repeat {
-                    RepeatMode::Off => MediaRepeat::Off,
-                    RepeatMode::Track => MediaRepeat::Track,
-                    RepeatMode::Context => MediaRepeat::Playlist,
-                }),
-                ..MediaState::default()
-            },
-            None => MediaState {
-                volume: Some(1.0),
-                shuffle: Some(false),
-                repeat: Some(MediaRepeat::Off),
-                ..MediaState::default()
-            },
-        };
-        if let Some(controls) = &mut self.media_controls {
-            controls.update(state);
+                None => MediaState {
+                    volume: Some(1.0),
+                    shuffle: Some(false),
+                    repeat: Some(MediaRepeat::Off),
+                    ..MediaState::default()
+                },
+            };
+            if let Some(controls) = &mut self.media_controls {
+                controls.update(state);
+            }
         }
-        let playing = self.now_playing().is_some_and(|now| now.playing);
+        let playing = playback.is_some_and(|now| now.playing);
         if let Some(tray) = &mut self.tray
             && self.tray_playing != playing
         {
@@ -7152,7 +7172,7 @@ impl App {
         #[cfg(target_os = "macos")]
         crate::mac_menu::set_playing(playing);
         if let Some(slot) = &self.control_now_playing {
-            let snapshot = self.control_snapshot();
+            let snapshot = self.control_snapshot(playback);
             *slot.lock().unwrap_or_else(|p| p.into_inner()) = snapshot;
         }
         if self.control_devices_stale
@@ -7173,8 +7193,8 @@ impl App {
     /// not: something to draw, whether the heart is filled, and where the
     /// sound is coming out. They are appended rather than woven in, so a
     /// script written against the older nine fields still reads correctly.
-    fn control_snapshot(&self) -> String {
-        let Some(now) = self.now_playing() else {
+    fn control_snapshot(&self, playback: Option<&NowPlaying>) -> String {
+        let Some(now) = playback else {
             return crate::single_instance::NOTHING_PLAYING.to_owned();
         };
         let state = if now.playing { "playing" } else { "paused" };
@@ -7340,7 +7360,8 @@ impl App {
 
     fn apply_playlist_edits(&mut self) {
         let library = &mut self.library;
-        let Some(playlists) = library.playlists.get_mut() else {
+        library.sidebar = None;
+        let Some(playlists) = library.shelves.playlists.get_mut() else {
             return;
         };
         for edit in &library.playlists_edits {
@@ -9830,6 +9851,7 @@ impl App {
                     let due = std::mem::take(&mut self.account_caches_due);
                     let changed = self.user_id() != Some(user.id.as_str());
                     if changed {
+                        self.library.sidebar = None;
                         self.rootlist = self
                             .rootlist_cache
                             .as_ref()
@@ -13621,10 +13643,10 @@ impl App {
     }
 
     fn tick_sleep_timer(&mut self, now: Instant) {
-        let playback = self.now_playing();
         let Some(timer) = self.sleep_timer.take() else {
             return;
         };
+        let playback = self.now_playing();
         // A remote restart can take longer than the visual seek hold. Do not
         // let an older snapshot end the timer before a newer observation arrives.
         let awaiting_restart = matches!(timer, SleepTimer::Track { .. })
@@ -17990,8 +18012,11 @@ impl App {
             self.quit_when_asked(true);
             self.apply_actions(ctx);
         }
-        self.sync_media_controls(ctx);
-        self.sync_window_title(ctx);
+        // All actions have landed. Share one position and metadata snapshot
+        // across the desktop integrations and the next wake-up decision.
+        let playback = self.now_playing();
+        self.sync_media_controls(ctx, playback.as_ref());
+        self.sync_window_title(ctx, playback.as_ref());
         self.remember_geometry(ctx);
         #[cfg(windows)]
         self.refit_undersized_window(ctx);
@@ -18001,7 +18026,7 @@ impl App {
         self.sync_dock_icon(ctx);
         let close_requested = ctx.input(|input| input.viewport().close_requested());
         self.note_close_request(close_requested, self.hides_to_tray());
-        self.schedule_next_pass(ctx);
+        self.schedule_next_pass(ctx, playback.as_ref());
     }
 
     /// Closing the window keeps the process running in the tray when the
@@ -18198,8 +18223,8 @@ impl App {
     /// This runs with the logic, not the drawing: eframe skips drawing a
     /// hidden, minimised or occluded window but still runs its logic, so
     /// a hidden window keeps polling and keeps media controls current.
-    fn schedule_next_pass(&self, ctx: &egui::Context) {
-        if let Some(due) = self.next_pass() {
+    fn schedule_next_pass(&self, ctx: &egui::Context, playback: Option<&NowPlaying>) {
+        if let Some(due) = self.next_pass_for(playback) {
             ctx.request_repaint_after(due);
         }
     }
@@ -18249,19 +18274,22 @@ impl App {
 
     /// The soonest that playback, a pending play or polling needs the logic
     /// to run again, if any of them does.
+    #[cfg(test)]
     fn next_pass(&self) -> Option<Duration> {
-        let playing = self
-            .now_playing()
-            .is_some_and(|now| now.playing)
-            .then_some(Duration::from_millis(250));
+        self.next_pass_for(self.now_playing().as_ref())
+    }
+
+    fn next_pass_for(&self, playback: Option<&NowPlaying>) -> Option<Duration> {
+        let is_playing = playback.is_some_and(|now| now.playing);
+        let playing = is_playing.then_some(Duration::from_millis(250));
         let pending = self
             .any_play_pending()
             .then_some(Duration::from_millis(120));
         let polling = self
             .is_connected()
-            .then(|| self.connected_repaint_interval());
+            .then(|| self.repaint_interval_for(is_playing));
         let timers = self
-            .tick_deadline()
+            .tick_deadline(is_playing)
             .map(|due| due.saturating_duration_since(Instant::now()) + PASS_SLACK);
         let pushed = self
             .remote_push_due()
@@ -18284,7 +18312,7 @@ impl App {
             Some(SleepTimer::Track { end: Some(end), .. }) => Some(sleep_track_wait(
                 *end,
                 Instant::now(),
-                self.now_playing().is_some_and(|now| now.loading),
+                playback.is_some_and(|now| now.loading),
             )),
             _ => None,
         };
@@ -18299,20 +18327,26 @@ impl App {
     /// recheck of playback. `None` when none is waiting, so an app in the
     /// tray sleeps until something happens. Each condition matches the one
     /// in `tick`.
-    fn tick_deadline(&self) -> Option<Instant> {
+    fn tick_deadline(&self, playing: bool) -> Option<Instant> {
         let now = Instant::now();
-        let mut deadlines: Vec<Instant> = Vec::new();
+        let mut earliest = None;
+        // If a task could not start, retry shortly without spinning or
+        // obscuring another upcoming deadline.
+        let mut schedule = |due: Instant| {
+            let due = if due <= now { now + OVERDUE_RETRY } else { due };
+            earliest = Some(earliest.map_or(due, |at: Instant| at.min(due)));
+        };
         if self.settings_dirty {
-            deadlines.push(self.last_settings_save + SAVE_SETTLE);
+            schedule(self.last_settings_save + SAVE_SETTLE);
         }
         if self.session_dirty {
-            deadlines.push(self.last_session_save + SAVE_SETTLE);
+            schedule(self.last_session_save + SAVE_SETTLE);
         }
-        if self.now_playing().is_some_and(|now| now.playing) {
-            deadlines.push(self.last_session_save + SESSION_REFRESH);
+        if playing {
+            schedule(self.last_session_save + SESSION_REFRESH);
         }
         if self.eviction_owed {
-            deadlines.push(self.last_eviction + EVICT_EVERY);
+            schedule(self.last_eviction + EVICT_EVERY);
         }
         // A check or a download on its way wakes the app when it answers.
         if crate::suite_update::AVAILABLE
@@ -18325,21 +18359,18 @@ impl App {
                 crate::updates::DownloadState::Idle | crate::updates::DownloadState::Failed(_)
             )
         {
-            deadlines.push(
+            schedule(
                 self.last_update_check
                     .map_or(now, |at| at + crate::updates::CHECK_INTERVAL),
             );
         }
-        if self.is_connected() && !self.offline {
-            deadlines.extend(self.remote_recheck_at);
+        if self.is_connected()
+            && !self.offline
+            && let Some(due) = self.remote_recheck_at
+        {
+            schedule(due);
         }
-        // A timer still due after the pass that should have run it could
-        // not start (no route to Spotify yet, say): try again shortly
-        // rather than spin.
-        deadlines
-            .into_iter()
-            .map(|due| if due <= now { now + OVERDUE_RETRY } else { due })
-            .min()
+        earliest
     }
 
     /// How long the headless loop may sleep after this tick. The shell
@@ -18475,8 +18506,8 @@ impl App {
     }
 
     /// Keeps the current track in the window and taskbar title (#94).
-    fn sync_window_title(&mut self, ctx: &egui::Context) {
-        let title = match self.now_playing().filter(|now| now.playing) {
+    fn sync_window_title(&mut self, ctx: &egui::Context, playback: Option<&NowPlaying>) {
+        let title = match playback.filter(|now| now.playing) {
             Some(now) if now.subtitle.is_empty() => format!("{} - RustIfy", now.title),
             Some(now) => format!("{} - {} - RustIfy", now.subtitle, now.title),
             None => "RustIfy".to_string(),
@@ -18558,7 +18589,8 @@ impl App {
             self.winamp.playlist_scroll = offset;
         }
         self.refresh_frame_now();
-        self.sync_media_controls(ctx);
+        let playback = self.frame_now.take();
+        self.sync_media_controls(ctx, playback.as_ref());
 
         let ages = self.toasts.iter().map(|toast| {
             drawn_from
@@ -18577,7 +18609,6 @@ impl App {
             ctx.request_repaint_after(wait);
         }
         self.theme_transition.paint(ctx);
-        self.frame_now = None;
     }
 
     /// How soon the window asks for another frame while signed in.
@@ -18593,8 +18624,13 @@ impl App {
     /// Playback polls start from this interval too, but outside a command
     /// window they go out no more often than `REMOTE_POLL_MIN`.
     fn connected_repaint_interval(&self) -> Duration {
-        let unseen = self.budget == crate::power::Budget::Background
-            && !self.now_playing().is_some_and(|now| now.playing);
+        self.repaint_interval_for(
+            self.budget == crate::power::Budget::Background && self.frame_playing(),
+        )
+    }
+
+    fn repaint_interval_for(&self, playing: bool) -> Duration {
+        let unseen = self.budget == crate::power::Budget::Background && !playing;
         match self.target() {
             Target::Local if self.local.is_active() => REMOTE_POLL_IDLE,
             _ if unseen => REMOTE_POLL_UNSEEN,
@@ -38769,6 +38805,75 @@ mod tests {
         );
     }
 
+    #[test]
+    fn expired_soloist_grace_waits_for_sign_in_without_spinning() {
+        let mut app = test_app("soloist-grace-idle");
+        app.auth = AuthStatus::SignedOut;
+        app.soloist_onboarding = crate::settings::SoloistOnboarding::Complete;
+        app.settings.soloist_enabled = true;
+        app.soloist_status = crate::soloist::Status::Starting;
+        app.soloist_status_at = Instant::now() - SOLOIST_LOADING_GRACE - Duration::from_secs(1);
+        app.soloist_settled = false;
+        assert!(app.soloist_view() == SoloistView::Loading);
+        let ctx = egui::Context::default();
+        for _ in 0..4 {
+            let _ = ctx.run_ui(Default::default(), |ui| app.tick(ui.ctx()));
+        }
+        let output = ctx.run_ui(Default::default(), |ui| app.tick(ui.ctx()));
+        assert!(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay > Duration::ZERO);
+        assert!(!app.soloist_settled);
+        app.auth = AuthStatus::Connected {
+            username: "test".into(),
+        };
+        app.tick(&ctx);
+        assert!(app.soloist_settled);
+        app.backend.shutdown();
+    }
+
+    #[cfg(feature = "milkdrop")]
+    #[test]
+    fn closed_milkdrop_needs_no_host_during_background_passes() {
+        let mut app = test_app("milkdrop-idle");
+        app.settings.milkdrop_open = false;
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            app.sync_milkdrop(&ctx);
+            assert!(app.milkdrop_host.is_none());
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn media_snapshot_stays_current_without_native_controls() {
+        let mut app = test_app("media-no-native-controls");
+        let ctx = egui::Context::default();
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        app.control_now_playing = Some(slot.clone());
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: "spotify:track:snapshot".into(),
+            title: "Test Track".into(),
+            ..Default::default()
+        });
+        app.local.playback = Playback::Playing;
+        let playing = app.now_playing();
+        app.sync_media_controls(&ctx, playing.as_ref());
+        assert!(slot.lock().unwrap().starts_with("playing\tTest Track\t"));
+        assert_eq!(
+            app.next_pass_for(playing.as_ref()),
+            Some(Duration::from_millis(250))
+        );
+        app.local.playback = Playback::Paused;
+        let paused = app.now_playing();
+        app.sync_media_controls(&ctx, paused.as_ref());
+        assert!(slot.lock().unwrap().starts_with("paused\tTest Track\t"));
+        app.sync_media_controls(&ctx, None);
+        assert_eq!(
+            *slot.lock().unwrap(),
+            crate::single_instance::NOTHING_PLAYING
+        );
+        app.backend.shutdown();
+    }
+
     /// eframe runs only the logic of a hidden, minimised or occluded window,
     /// so the logic pass alone must ask for the next one. Otherwise a window
     /// on another workspace sleeps until something else wakes it, and stops
@@ -48155,7 +48260,7 @@ mod tests {
         });
 
         // #when
-        let snapshot = app.control_snapshot();
+        let snapshot = app.control_snapshot(app.now_playing().as_ref());
         let fields: Vec<&str> = snapshot.split('\t').collect();
 
         // #then
@@ -48663,7 +48768,7 @@ mod tests {
             is_active: true,
             ..Device::default()
         }])));
-        app.sync_media_controls(&egui::Context::default());
+        app.sync_media_controls(&egui::Context::default(), None);
 
         // #then
         let written = slot.lock().expect("the slot").clone();

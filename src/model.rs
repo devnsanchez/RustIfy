@@ -672,7 +672,8 @@ impl<T> CursorList<T> {
 
 #[derive(Default)]
 pub struct Library {
-    pub playlists: Loadable<Vec<Playlist>>,
+    pub(crate) shelves: LibraryShelves,
+    pub(crate) sidebar: Option<crate::ui::sidebar::ShelfRows>,
     pub playlists_next: Option<u32>,
     /// Which load of the playlists the pages on their way belong to. Every
     /// load from the top takes a new one, so a page asked for by an earlier
@@ -700,11 +701,34 @@ pub struct Library {
     /// playlists, so the list is read again once the session comes (#1500).
     pub playlists_over_session: bool,
     pub liked: PagedList<SavedTrack>,
+    pub episodes: PagedList<SavedEpisode>,
+    pub filter: String,
+}
+
+/// The four sources of sidebar rows. Paging, renaming or replacing a list
+/// invalidates the projection, including edits that leave its length intact.
+/// Playback, search text and progress on Liked Songs leave the lists alone.
+#[derive(Default)]
+pub struct LibraryShelves {
+    pub playlists: Loadable<Vec<Playlist>>,
     pub albums: PagedList<SavedAlbum>,
     pub artists: CursorList<Artist>,
     pub shows: PagedList<SavedShow>,
-    pub episodes: PagedList<SavedEpisode>,
-    pub filter: String,
+}
+
+impl std::ops::Deref for Library {
+    type Target = LibraryShelves;
+
+    fn deref(&self) -> &Self::Target {
+        &self.shelves
+    }
+}
+
+impl std::ops::DerefMut for Library {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.sidebar = None;
+        &mut self.shelves
+    }
 }
 
 /// A playlist created or removed here, shown that way whatever a load that
