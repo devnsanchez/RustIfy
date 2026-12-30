@@ -4,7 +4,7 @@
 
 RustIfy is an independent Spotify player for Windows x64. It displays playlists, a playback queue and a device selector for Spotify Connect.
 
-> **New releases are on hold.** The scope of permitted use and distribution is under review with respect to Spotify’s terms. RustIfy is independent of Spotify. Older installers may differ from the source shown here.
+> **Compatibility and distribution review.** The scope of permitted use and distribution is under review with respect to Spotify’s terms. RustIfy is independent of Spotify. Published installers may differ from the source shown here.
 
 ![Player mock-up with a fictional library, current track and queue.](docs/apercus/file-attente.png)
 

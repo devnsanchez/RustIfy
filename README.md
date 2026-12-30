@@ -35,7 +35,7 @@ La file d’attente repère le titre actif et indique combien de morceaux arrive
 
 Sous Windows, un chemin de profil très long pouvait empêcher l’enregistrement de la copie chiffrée des identifiants ou de la déconnexion. Ces écritures prennent désormais en charge les chemins longs.
 
-La version 1.0.0 reste en essais privés. La lecture réelle, les changements d’appareil, la migration et la signature restent à vérifier. La diffusion attend également la clarification des droits de distribution avec Spotify.
+La version 1.0.0 est publiée. La lecture et les changements d’appareil restent à vérifier en conditions réelles. Le projet ne dispose pas d’une autorisation écrite de Spotify. Consultez la [politique développeur](https://developer.spotify.com/policy) avant toute utilisation.
 
 ## Première connexion et données locales
 
