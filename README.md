@@ -1,5 +1,9 @@
 # <img src="packaging/icons/RustIfy.png" width="40" height="40" alt="" align="absmiddle"> RustIfy
 
+<!-- rustapps-community -->
+[English](README.en.md) · [Site officiel](https://devnsanchez.github.io/RustApps/#RustIfy) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Signaler un bug](https://github.com/devnsanchez/RustIfy/issues/new?template=bug.md) · [Contribuer](CONTRIBUTING.md)
+<!-- /rustapps-community -->
+
 RustIfy est un **lecteur indépendant pour Spotify sur Windows x64**. Retrouvez vos playlists, ajoutez des titres à la file d’attente et choisissez un appareil de lecture avec Spotify Connect.
 
 [Première connexion](#première-connexion-et-données-locales) · [Recherche](#rechercher-dans-une-catégorie) · [Paramètres Windows](#fenêtre-et-démarrage-sous-windows) · [Licences](#profil-et-licences)
