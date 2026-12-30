@@ -281,19 +281,25 @@ fn rustify_ships_the_french_catalog_and_all_three_player_skins() {
 }
 
 #[test]
-fn rustify_window_and_tray_icons_keep_the_play_cutout() {
-    for size in [16, 24, 32, 44, 128, 256] {
+fn rustify_window_and_tray_icons_share_the_music_note_outline() {
+    for size in [16, 20, 24, 32, 40, 44, 48, 64, 96, 128, 256] {
         let rgba = rustify::util::app_icon_rgba(size);
         let tray = rustify::util::tray_template_rgba(size);
-        let stem = ((size / 2) * size + size / 3) * 4;
-        let play = ((size * 13 / 32) * size + size / 2) * 4;
         assert_eq!(rgba.len(), size * size * 4);
-        assert!(rgba[stem + 1] > 190 && rgba[play + 1] < 100);
-        if size == 256 {
-            assert_eq!(&rgba[stem..stem + 4], &[0x1e, 0xd7, 0x60, 255]);
-            assert_eq!(&rgba[play..play + 4], &[0, 0, 0, 255]);
+        assert_eq!(tray.len(), rgba.len());
+        for (index, (color, mask)) in rgba.chunks_exact(4).zip(tray.chunks_exact(4)).enumerate() {
+            assert_eq!(mask, [0, 0, 0, color[3]], "{size}px at pixel {index}");
         }
-        assert!(tray[stem + 3] > 205 && tray[play + 3] < 80);
-        assert!(rgba[3] < 10);
+        let pixel = |x: usize, y: usize| {
+            let offset = ((y * size / 64) * size + x * size / 64) * 4;
+            &rgba[offset..offset + 4]
+        };
+        assert!(pixel(16, 50)[3] > 225 && pixel(42, 44)[3] > 225);
+        assert!(pixel(36, 30)[3] < 12 && pixel(0, 0)[3] < 12);
+        if size == 256 {
+            assert_eq!(pixel(22, 32), [22, 175, 104, 255]);
+            assert_eq!(pixel(36, 15), [89, 228, 150, 255]);
+            assert_eq!(pixel(42, 44), [88, 227, 150, 255]);
+        }
     }
 }

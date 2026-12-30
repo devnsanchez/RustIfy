@@ -9077,22 +9077,42 @@ impl App {
         self.toast(gettext(self.locale, "Queue cleared"));
     }
 
-    /// Current and upcoming track URIs, deduplicated in playback order.
-    pub fn queue_playlist_uris(&self) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        let mut uris = Vec::new();
-        let queued = self.queue.get();
-        let rows = self.now_playing().map(|now| now.uri).into_iter().chain(
-            queued
+    /// Drawing the queue must not build the playlist on every frame.
+    pub fn can_save_queue(&self) -> bool {
+        self.queue.get().is_some_and(|queue| {
+            queue
+                .queue
                 .iter()
-                .flat_map(|queue| queue.queue.iter().map(|item| item.uri().to_string())),
-        );
-        for uri in rows {
-            if seen.insert(uri.clone()) {
-                uris.push(uri);
-            }
+                .any(|item| Self::playlist_uri(item.uri()))
+        }) || match &self.frame_now {
+            Some(now) => Self::playlist_uri(&now.uri),
+            None => self
+                .now_playing()
+                .is_some_and(|now| Self::playlist_uri(&now.uri)),
         }
-        uris
+    }
+
+    // Local file URIs contain names from this computer. Only Spotify tracks
+    // and episodes can be sent to the playlist endpoint.
+    fn playlist_uri(uri: &str) -> bool {
+        uri.strip_prefix("spotify:track:")
+            .or_else(|| uri.strip_prefix("spotify:episode:"))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+    }
+
+    /// Current and upcoming online items, deduplicated in playback order.
+    pub fn queue_playlist_uris(&self) -> Vec<String> {
+        let current = self.now_playing();
+        let queued = self.queue.get().map_or(&[][..], |q| q.queue.as_slice());
+        let mut seen = std::collections::HashSet::with_capacity(queued.len() + 1);
+        current
+            .as_ref()
+            .map(|now| now.uri.as_str())
+            .into_iter()
+            .chain(queued.iter().map(PlayableItem::uri))
+            .filter(|&uri| Self::playlist_uri(uri) && seen.insert(uri))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Name for a playlist created from the queue.
@@ -35632,10 +35652,38 @@ mod tests {
                 "spotify:track:c",
             ],
         );
+        assert!(app.can_save_queue());
         assert_eq!(
             app.queue_playlist_uris(),
             vec!["spotify:track:a", "spotify:track:b", "spotify:track:c"],
             "the playing song leads and a repeat wrap adds nothing"
+        );
+    }
+
+    #[test]
+    fn saving_the_queue_keeps_local_file_names_on_this_computer() {
+        let mut app = headless_app();
+        let local = "spotify:local:Artist:Album:Title:160";
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: local.into(),
+            ..Default::default()
+        });
+        app.local.playback = Playback::Playing;
+        app.queue = loaded_queue(local, &[local, "", "spotify:track:", "spotify:track:a/b"]);
+        assert!(!app.can_save_queue());
+        assert!(app.queue_playlist_uris().is_empty());
+        app.save_queue_as_playlist();
+        assert!(
+            !app.actions
+                .iter()
+                .any(|a| matches!(a, Action::CreatePlaylist { .. }))
+        );
+
+        app.queue = loaded_queue(local, &[local, "spotify:episode:a", "spotify:track:b"]);
+        assert!(app.can_save_queue());
+        assert_eq!(
+            app.queue_playlist_uris(),
+            vec!["spotify:episode:a", "spotify:track:b"]
         );
     }
 

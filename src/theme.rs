@@ -1378,11 +1378,9 @@ pub(crate) mod tests {
             })
             .expect("the logo's texture");
         let icon = crate::util::app_icon_rgba(84);
-        for (x, y) in [(42, 10), (47, 42), (42, 4)] {
-            let expected = &icon[(y * 84 + x) * 4..(y * 84 + x) * 4 + 4];
-            let got = uploaded.pixels()[y * 84 + x].to_srgba_unmultiplied();
-            assert_eq!(&got[..], expected, "pixel {x},{y}");
-        }
+        // Compare in egui's premultiplied format, including antialiased edges.
+        let expected = egui::ColorImage::from_rgba_unmultiplied([84, 84], &icon);
+        assert_eq!(uploaded.pixels(), expected.pixels());
         output.textures_delta.clear();
     }
 

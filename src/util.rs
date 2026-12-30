@@ -237,15 +237,10 @@ pub fn open_spotify_url(uri: &str) -> Option<String> {
     Some(format!("https://open.spotify.com/{kind}/{id}"))
 }
 
-/// A monochrome template for menu bars. Keep the R and its play cutout.
+/// A monochrome menu-bar template. The note's outline is its alpha channel.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     let mut rgba = app_icon_rgba(size);
-    // Both the frame and the cutout are neutral. Green minus red isolates
-    // the mark even along antialiased edges of the scaled icon.
-    const MARK_CHROMA: f32 = (0xd7 - 0x1e) as f32;
     for pixel in rgba.as_chunks_mut::<4>().0 {
-        let coverage = f32::from(pixel[1].saturating_sub(pixel[0])) / MARK_CHROMA;
-        pixel[3] = (coverage.clamp(0.0, 1.0) * pixel[3] as f32).round() as u8;
         pixel[..3].fill(0);
     }
     rgba
@@ -404,17 +399,25 @@ mod tests {
 
     #[test]
     fn rustify_icon_and_tray_are_legible_at_small_and_large_sizes() {
-        for size in [16, 24, 32, 44, 128, 256] {
+        for size in [16, 20, 24, 32, 40, 44, 48, 64, 96, 128, 256] {
             let rgba = app_icon_rgba(size);
             let tray = tray_template_rgba(size);
             assert_eq!(rgba.len(), size * size * 4);
-            let stem = pixel(&rgba, size, size / 3, size / 2);
-            let play = pixel(&rgba, size, size / 2, size * 13 / 32);
-            assert!(stem[0] < 60 && stem[1] > 190 && stem[2] < 130, "{stem:?}");
-            assert!(play[1] < 100 && play[3] > 245, "{play:?}");
-            assert!(pixel(&rgba, size, 0, 0)[3] < 10);
-            assert!(pixel(&tray, size, size / 3, size / 2)[3] > 205);
-            assert!(pixel(&tray, size, size / 2, size * 13 / 32)[3] < 80);
+            // Both stems, the beam and both noteheads in the SVG's 64-unit viewBox.
+            for (x, y) in [(22, 32), (50, 28), (36, 15), (16, 50), (42, 44)] {
+                let (x, y) = (x * size / 64, y * size / 64);
+                let [r, g, b, a] = pixel(&rgba, size, x, y);
+                assert!(
+                    g > 140 && g > b && b > r && a > 225,
+                    "{size}px at {x},{y}: {r},{g},{b},{a}"
+                );
+                assert_eq!(pixel(&tray, size, x, y), [0, 0, 0, a]);
+            }
+            for (x, y) in [(0, 0), (36, 30), (60, 60)] {
+                let (x, y) = (x * size / 64, y * size / 64);
+                assert!(pixel(&rgba, size, x, y)[3] < 12, "{size}px at {x},{y}");
+                assert!(pixel(&tray, size, x, y)[3] < 12);
+            }
         }
     }
 

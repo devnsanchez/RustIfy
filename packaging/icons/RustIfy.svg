@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
-  <title>RustIfy</title>
-  <rect x="3" y="3" width="122" height="122" rx="32" fill="#333333"/>
-  <rect x="5" y="5" width="118" height="118" rx="30" fill="#000000"/>
-  <path fill="#1ed760" fill-rule="evenodd" d="M30 33 Q30 26 37 26 H69 C89 26 99 37 99 52 C99 64 92 73 81 76 L101 98 Q104 102 99 102 H82 Q78 102 75 98 L54 73 V94 Q54 102 46 102 H37 Q30 102 30 95 Z M54 41 Q51 39 51 43 V65 Q51 69 55 67 L76 56 Q80 54 76 52 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+<defs><linearGradient id="rustify-0" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#22CF75"/><stop offset="1" stop-color="#088B59"/></linearGradient><linearGradient id="rustify-1" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#90F9B8"/><stop offset="1" stop-color="#22CF75"/></linearGradient><linearGradient id="rustify-2" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#90F9B8"/><stop offset="1" stop-color="#22CF75"/></linearGradient></defs>
+<path fill="url(#rustify-0)" fill-rule="evenodd" d="M18 18Q18 13 23 12L49 5Q55 4 55 10V42H45V20L28 25V49H18Z"/>
+<path fill="url(#rustify-1)" fill-rule="evenodd" d="M18 18Q18 13 23 12L49 5Q55 4 55 10V17L18 27Z"/>
+<path fill="url(#rustify-2)" fill-rule="evenodd" d="M28 48C28 61 4 65 4 52Q4 42 18 41L28 39ZM55 41C55 54 32 58 32 45Q32 35 45 34L55 32Z"/>
 </svg>

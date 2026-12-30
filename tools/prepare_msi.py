@@ -20,7 +20,7 @@ from audit_msi import audit
 
 STEM = f"RustIfy-v{VERSION}-x86_64-pc-windows-msvc"
 WIX_SHA = "f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173"
-ICON_SHA = "99c32abbbf84086061214fd601148ff010c34ecf2fcb7a4fed378091b4bc4290"
+ICON_SHA = "ec58507002a17bc413afe02108d2d7c6b5b6711e9157b796a2fdbf2432cf3433"
 NS = "http://wixtoolset.org/schemas/v4/wxs"
 UPGRADE = uuid.UUID("ce765f48-fcf6-45f2-9634-d551586f0472")
 PORTABLE = "spotifast-portable.txt"

@@ -16,7 +16,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     ui.add_space(8.0);
     // The queue refreshes on track changes, additions, and while visible.
-    let offer_save = !app.queue_playlist_uris().is_empty();
+    let offer_save = app.can_save_queue();
     ui.horizontal(|ui| {
         theme::text(
             ui,
@@ -53,7 +53,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         // Measure buttons first and give the remaining width to the chips.
         // Without `shrink_left`, wrapped chips can overlap the close button.
         let tab = app.queue_tab;
-        let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
+        let offer_save = tab == QueueTab::Queue && app.can_save_queue();
         let mut picked = None;
         let mut close = false;
         let mut save = false;
@@ -183,7 +183,7 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
         } else {
             0.0
         },
-        0.15,
+        crate::motion::seconds(ui.ctx(), 0.15),
     );
     if show > 0.0 {
         ui.painter().vline(
@@ -200,7 +200,7 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     let tab = app.queue_tab;
-    let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
+    let offer_save = tab == QueueTab::Queue && app.can_save_queue();
     let mut picked = None;
     let mut close = false;
     let mut save = false;
@@ -325,6 +325,24 @@ fn queue_drop(ui: &egui::Ui, rect: egui::Rect) -> Option<Arc<DragTrack>> {
 /// section's heading.
 const SECTION_GAP: f32 = 14.0;
 
+/// A fixed gutter keeps the three headings aligned. The active section has
+/// the suite's selection mark, the others show their own number of rows.
+fn queue_heading(ui: &mut egui::Ui, palette: &theme::Palette, title: &str, count: Option<usize>) {
+    let (mark, _) = ui.allocate_exact_size(egui::vec2(2.0, 14.0), egui::Sense::hover());
+    if count.is_none() {
+        ui.painter().rect_filled(mark, 1.0, palette.accent);
+    }
+    theme::text(ui, title, theme::semibold(14.0), palette.text);
+    if let Some(count) = count {
+        theme::text(
+            ui,
+            count.to_string(),
+            theme::medium(13.0),
+            palette.secondary,
+        );
+    }
+}
+
 fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     let palette = app.palette;
     // Neither the Web API nor librespot can reorder or insert into a live
@@ -396,12 +414,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         ui.add_space(10.0);
     }
     if let Some(current) = current.as_ref() {
-        theme::text(
-            ui,
-            gettext(app.locale, "Now playing"),
-            theme::semibold(14.0),
-            palette.text,
-        );
+        ui.horizontal(|ui| {
+            queue_heading(ui, &palette, &gettext(app.locale, "Now playing"), None);
+        });
         ui.add_space(4.0);
         let context = RowContext::Uris(Arc::from([current.uri().to_string()]));
         widgets::track_row(
@@ -467,15 +482,15 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         // The trash sits with the songs it removes: only this section is
         // the user's to clear, the context below plays itself.
         ui.horizontal(|ui| {
-            theme::text(
+            queue_heading(
                 ui,
-                gettext(
+                &palette,
+                &gettext(
                     app.locale,
                     // Translators: Songs added manually, before the current playlist or album continues.
                     "Playing next",
                 ),
-                theme::semibold(14.0),
-                palette.text,
+                Some(queued_len),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 clear_button(app, ui);
@@ -582,20 +597,22 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     // row on it belongs to Next up, which plays from the context and is never
     // rewritten. The player bar's Queue button still takes the drop.
     if queue_len > queued_len {
-        theme::text(
-            ui,
-            gettext(
-                app.locale,
-                // Translators: Upcoming songs from the current playlist or album, after manually queued songs.
-                "Next up",
-            ),
-            theme::semibold(14.0),
-            palette.text,
-        );
-        ui.add_space(4.0);
         let unqueued = queue_len - queued_len;
+        ui.horizontal(|ui| {
+            queue_heading(
+                ui,
+                &palette,
+                &gettext(
+                    app.locale,
+                    // Translators: Upcoming songs from the current playlist or album, after manually queued songs.
+                    "Next up",
+                ),
+                Some(unqueued),
+            );
+        });
+        ui.add_space(4.0);
         warm_queue_covers(ui, app, queued_len, unqueued, row_height, compact);
-        widgets::virtual_rows(ui, queue_len - queued_len, row_height, |ui, index| {
+        widgets::virtual_rows(ui, unqueued, row_height, |ui, index| {
             queue_row(app, ui, queued_len + index, compact, 0.0);
         });
     }

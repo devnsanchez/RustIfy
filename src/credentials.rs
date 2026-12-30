@@ -448,7 +448,7 @@ impl<S: Sealer> ProtectedStore for SealedFiles<S> {
     fn write(&mut self, key: &str, secret: &[u8]) -> Result<(), Error> {
         let mut bytes = Self::MAGIC.to_vec();
         bytes.extend(self.sealer.seal(secret, &Self::context(key))?);
-        fastframe_file::write_private(&self.path(key), bytes).map_err(|_| Error::Filesystem)
+        write_credential(self.path(key), bytes)
     }
 
     fn delete(&mut self, key: &str) -> Result<(), Error> {
@@ -962,7 +962,7 @@ impl Store {
         .map_err(|_| Error::Invalid)?;
         // It holds no secret, but it lives with the credentials, which only
         // their owner reads.
-        fastframe_file::write_private(&self.marker_path(slot), bytes).map_err(|_| Error::Filesystem)
+        write_credential(self.marker_path(slot), bytes)
     }
 
     fn legacy_paths(&self, slot: Slot) -> Vec<PathBuf> {
@@ -1067,6 +1067,21 @@ impl Store {
         }
         Ok(None)
     }
+}
+
+fn write_credential(path: PathBuf, bytes: Vec<u8>) -> Result<(), Error> {
+    // fastframe-file calls MoveFileExW directly. Windows needs an extended
+    // path when the profile, key and temporary suffix exceed MAX_PATH.
+    // Resolve only the directory: the destination may not exist yet.
+    #[cfg(windows)]
+    let path = {
+        let parent = path.parent().ok_or(Error::Filesystem)?;
+        std::fs::create_dir_all(parent).map_err(|_| Error::Filesystem)?;
+        std::fs::canonicalize(parent)
+            .map_err(|_| Error::Filesystem)?
+            .join(path.file_name().ok_or(Error::Filesystem)?)
+    };
+    fastframe_file::write_private(&path, bytes).map_err(|_| Error::Filesystem)
 }
 
 fn remove_file(path: &Path) -> Result<(), Error> {
@@ -1853,6 +1868,32 @@ mod tests {
         files.delete(&key).unwrap();
         files.delete(&key).unwrap();
         assert_eq!(files.read(&key), Ok(None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sealed_grants_and_revocations_survive_long_windows_profile_paths() {
+        let f = Fixture::new();
+        let mut dirs = f.dirs.clone();
+        dirs.state = dirs
+            .state
+            .join("profile".repeat(20))
+            .join("state".repeat(24));
+        let mut files = sealed_files(&f);
+        files.dir = dirs.state.join("credential-storage");
+        let store = Store::with_backend(dirs, Box::new(Backend(f.fake.clone())));
+        let slot = Slot::Shared;
+        let key = store.lease(slot).key();
+        files.write(&key, b"old").unwrap();
+        files.write(&key, b"new").unwrap();
+        assert_eq!(
+            files.read(&key).unwrap().as_deref(),
+            Some(b"new".as_slice())
+        );
+        store.write_marker(slot, true).unwrap();
+        assert!(store.marker(slot).unwrap().unwrap().revoked);
+        files.delete(&key).unwrap();
+        assert!(files.read(&key).unwrap().is_none());
     }
 
     #[cfg(target_os = "linux")]

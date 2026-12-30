@@ -8,6 +8,14 @@ RustIfy est un client de bureau indépendant pour Windows x64, dérivé de [Spot
 
 L’accueil réunit la recherche, la bibliothèque et les lectures récentes. Le lecteur prend en charge les playlists, la file d’attente, Spotify Connect, les paroles et les visualisations MilkDrop. Certaines fonctions dépendent de la disponibilité des services et des droits du compte.
 
+## Version candidate 1.0.0
+
+La file d’attente repère le titre actif et indique combien de morceaux arrivent dans chaque section. Le lecteur prépare la liste des titres à enregistrer uniquement sur demande. L’export en playlist conserve les titres et épisodes Spotify dans leur ordre de lecture, sans envoyer les noms des fichiers locaux.
+
+Sous Windows, un chemin de profil très long pouvait empêcher l’enregistrement de la copie chiffrée des identifiants ou de la déconnexion. Ces écritures prennent désormais en charge les chemins longs.
+
+La version 1.0.0 reste en essais privés. La lecture réelle, les changements d’appareil, la migration et la signature restent à vérifier. La diffusion attend également la clarification des droits de distribution avec Spotify.
+
 ## Première connexion et données locales
 
 1. Créez votre propre inscription depuis le [tableau de bord Spotify](https://developer.spotify.com/dashboard) avec l’adresse de retour exacte `http://127.0.0.1:8989/login`.

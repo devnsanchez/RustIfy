@@ -902,10 +902,23 @@ mod tests {
         let server = tokio::spawn(async move {
             let mut paths = Vec::new();
             for answer in answers {
-                let (mut socket, _) = listener.accept().await.unwrap();
+                let (mut socket, _) = tokio::time::timeout(LOOKUP_TIMEOUT, listener.accept())
+                    .await
+                    .expect("missing request to the local lyrics fixture")
+                    .unwrap();
                 let mut bytes = [0u8; 4096];
-                let len = socket.read(&mut bytes).await.unwrap();
-                assert!(len > 0);
+                let mut len = 0;
+                // A request can span several TCP packets. Closing a Windows
+                // socket with unread data discards the reply with WSAECONNRESET.
+                while !bytes[..len].windows(4).any(|s| s == b"\r\n\r\n") {
+                    let read =
+                        tokio::time::timeout(REQUEST_TIMEOUT, socket.read(&mut bytes[len..]))
+                            .await
+                            .expect("incomplete HTTP headers")
+                            .unwrap();
+                    assert!(read > 0, "missing or oversized HTTP headers");
+                    len += read;
+                }
                 paths.push(
                     String::from_utf8_lossy(&bytes[..len])
                         .split_whitespace()
@@ -917,6 +930,10 @@ mod tests {
                         .to_owned(),
                 );
                 socket.write_all(answer.as_bytes()).await.unwrap();
+                // Let the client finish reading the response before dropping
+                // the stream. Windows otherwise occasionally resets the peer.
+                let _ =
+                    tokio::time::timeout(Duration::from_millis(100), socket.read(&mut bytes)).await;
             }
             paths
         });
