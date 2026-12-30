@@ -3,13 +3,16 @@ name: Qualification du MSI RustIfy 1.0.0
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   qualification:
     if: github.repository == 'devnsanchez/RustIfy' && github.ref == 'refs/heads/main'
     runs-on: windows-2025
+    # GitHub réserve les brouillons aux collaborateurs en écriture. Seule
+    # l’étape de téléchargement reçoit le jeton et effectue des requêtes GET.
+    permissions:
+      contents: write
     timeout-minutes: 12
     strategy:
       fail-fast: false
@@ -42,7 +45,7 @@ jobs:
           $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
           if ($LASTEXITCODE) { throw 'Brouillon inaccessible.' }
           $draft = @($releases | Where-Object tag_name -CEQ 'v1.0.0')
-          if ($draft.Count -ne 1 -or !$draft[0].draft -or $draft[0].prerelease -or
+          if ($draft.Count -ne 1 -or $draft[0].id -ne 504064450 -or !$draft[0].draft -or $draft[0].prerelease -or
               $draft[0].target_commitish -cne $env:SOURCE_SHA -or $draft[0].assets.Count -ne 3) {
             throw 'Brouillon inattendu.'
           }
