@@ -1,4 +1,4 @@
-# RustIfy
+# <img src="packaging/icons/RustIfy.png" width="40" height="40" alt="" align="absmiddle"> RustIfy
 
 RustIfy est un **lecteur indépendant pour Spotify sur Windows x64**. Retrouvez vos playlists, ajoutez des titres à la file d’attente et choisissez un appareil de lecture avec Spotify Connect.
 
