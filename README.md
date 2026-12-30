@@ -1,12 +1,29 @@
 # RustIfy
 
+RustIfy est un **lecteur indépendant pour Spotify sur Windows x64**. Retrouvez vos playlists, ajoutez des titres à la file d’attente et choisissez un appareil de lecture avec Spotify Connect.
+
+[Première connexion](#première-connexion-et-données-locales) · [Recherche](#rechercher-dans-une-catégorie) · [Paramètres Windows](#fenêtre-et-démarrage-sous-windows) · [Licences](#profil-et-licences)
+
+![Maquette du lecteur RustIfy avec la bibliothèque à gauche, la file d’attente au centre et les commandes de lecture en bas](docs/apercus/file-attente.png)
+
+*Maquette du lecteur avec des titres et des pochettes fictifs. Après **Courants du nord**, les trois morceaux de la section **À suivre** passent avant la reprise de la playlist **Sur la route**.*
+
+<details>
+<summary>Voir le panneau réel de la file d’attente dans les deux thèmes</summary>
+
+| Thème sombre | Thème clair |
+|:---:|:---:|
+| ![Panneau sombre de la file d’attente avec le titre en cours et les prochains morceaux](docs/apercus/file-sombre.png) | ![Panneau clair de la file d’attente avec les sections À suivre et Ensuite](docs/apercus/file-claire.png) |
+
+*Rendus du composant de la version candidate avec des données de démonstration.*
+
+</details>
+
+La connexion demande un **Client ID** issu de votre propre inscription sur le portail développeur Spotify. La lecture locale nécessite **Spotify Premium**. Les paroles, les visualisations MilkDrop et les autres fonctions dépendent des services disponibles et des droits du compte.
+
 > Diffusion à revoir. Les usages de ce client restent à clarifier avec Spotify. La version du code peut différer des installateurs publiés. Vérifiez la signature de l’éditeur avant installation. [Sécurité](SECURITY.md) · [Données personnelles](PRIVACY.md)
 
-![Icône verte de RustIfy](packaging/icons/RustIfy.png)
-
-RustIfy est un client de bureau indépendant pour Windows x64, dérivé de [Spotifast 0.19.0](https://github.com/crmne/spotifast/releases/tag/v0.19.0) de Carmine Paolino. Il utilise Rust, egui, [fastframe](https://github.com/crmne/fastframe) et librespot. Le projet n’est pas affilié à Spotify.
-
-L’accueil réunit la recherche, la bibliothèque et les lectures récentes. Le lecteur prend en charge les playlists, la file d’attente, Spotify Connect, les paroles et les visualisations MilkDrop. Certaines fonctions dépendent de la disponibilité des services et des droits du compte.
+RustIfy est dérivé de [Spotifast 0.19.0](https://github.com/crmne/spotifast/releases/tag/v0.19.0) de Carmine Paolino. Il utilise Rust, egui, [fastframe](https://github.com/crmne/fastframe) et librespot. Le projet n’est pas affilié à Spotify.
 
 ## Version candidate 1.0.0
 
