@@ -349,14 +349,13 @@ fn paint_cover_texture(
 
 /// A soft drop shadow under a cover or card.
 pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
-    if !palette.dark {
-        return;
-    }
     let shadow = egui::epaint::Shadow {
-        offset: [0, 10],
-        blur: 28,
+        offset: [0, 7],
+        blur: 20,
         spread: 0,
-        color: Color32::from_black_alpha(120),
+        color: palette
+            .shadow
+            .gamma_multiply(if palette.dark { 0.8 } else { 0.55 }),
     };
     ui.painter()
         .add(shadow.as_shape(rect, CornerRadius::same(radius as u8)));
@@ -2071,6 +2070,9 @@ fn track_row_contents(
     start_row_drag(ui, app, &row, &response);
     let look = row_look(ui, app, &row, rect, &response);
     paint_row_fill(ui, &palette, rect, row.picked, look.hovered, true);
+    if look.is_current {
+        current_track(ui, rect, &palette, row.picked || look.hovered);
+    }
     // The row highlight also shows keyboard focus. Do not add an outline
     // when a mouse click gives the row focus for arrow-key navigation.
     // Without a spinner its id stays taken all the same (`slots`), as do
@@ -2275,6 +2277,22 @@ pub(crate) fn paint_row_fill(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(6), row_hover_fill(palette));
     }
+}
+
+/// Preserve selection and hover colours when they already fill the row.
+pub(crate) fn current_track(ui: &Ui, rect: Rect, palette: &Palette, highlighted: bool) {
+    if !highlighted {
+        ui.painter()
+            .rect_filled(rect, 8.0, palette.accent.gamma_multiply(0.09));
+    }
+    ui.painter().rect_filled(
+        Rect::from_center_size(
+            rect.left_center() + vec2(2.0, 0.0),
+            vec2(3.0, rect.height() * 0.45),
+        ),
+        1.5,
+        palette.accent,
+    );
 }
 
 /// A hovered song row's fill.
@@ -3221,7 +3239,7 @@ pub fn card_row_height(ui: &mut Ui) -> f32 {
     const SUBTITLE_GAP: f32 = 2.0;
     const BOTTOM_PAD: f32 = 8.0;
     let image_size = CARD_ART;
-    let title_font = theme::medium(15.0);
+    let title_font = theme::semibold(15.0);
     let subtitle_font = theme::regular(13.5);
     let (title_row, subtitle_row) = ui.fonts_mut(|fonts| {
         (
@@ -3253,7 +3271,7 @@ pub fn card(
     const BOTTOM_PAD: f32 = 8.0;
     let image_size = CARD_ART;
     let text_width = image_size;
-    let title_font = theme::medium(15.0);
+    let title_font = theme::semibold(15.0);
     let subtitle_font = theme::regular(13.5);
     // Every card reserves the title row and two subtitle rows, whatever its
     // own subtitle needs: a two-line subtitle then sits inside the hover
@@ -3282,17 +3300,22 @@ pub fn card(
     let mut play = false;
     if ui.is_rect_visible(rect) {
         let hovered = ui.rect_contains_pointer(rect);
-        if hovered {
+        let highlight = ui.ctx().animate_bool(
+            response.id.with("card-highlight"),
+            hovered || response.has_focus(),
+        );
+        if highlight > 0.0 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(theme::RADIUS),
-                palette
-                    .surface_hover
-                    .gamma_multiply(if palette.dark { 0.8 } else { 1.0 }),
+                CornerRadius::same(14),
+                palette.surface_hover.gamma_multiply(0.8 * highlight),
             );
         }
-        let image_rect = Rect::from_min_size(rect.min + vec2(PAD, PAD), Vec2::splat(image_size));
-        let radius = if circular { image_size / 2.0 } else { 6.0 };
+        let image_rect = Rect::from_min_size(
+            rect.min + vec2(PAD, PAD - 2.0 * highlight),
+            Vec2::splat(image_size),
+        );
+        let radius = if circular { image_size / 2.0 } else { 10.0 };
         paint_shadow(ui, &palette, image_rect, radius);
         paint_cover(
             ui,
@@ -3303,8 +3326,14 @@ pub fn card(
             if circular { Icon::User } else { Icon::Music },
             Some(app.backend.art()),
         );
+        super::engraving::edge(ui, image_rect, radius, &palette);
         let text_left = rect.left() + PAD;
-        let title_galley = ellipsized(ui, title, title_font, palette.text, text_width, 1);
+        let ink = if playing {
+            palette.accent
+        } else {
+            palette.text
+        };
+        let title_galley = ellipsized(ui, title, title_font, ink, text_width, 1);
         let title_rect = Rect::from_min_size(
             pos2(text_left, image_rect.bottom() + TITLE_GAP),
             vec2(text_width, title_row),
@@ -3314,7 +3343,7 @@ pub fn card(
             Align::Center => pos2(title_rect.center().x, title_rect.top()),
             _ => title_rect.min,
         };
-        ui.painter().galley(title_pos, title_galley, palette.text);
+        ui.painter().galley(title_pos, title_galley, ink);
         let subtitle_galley = ellipsized(
             ui,
             subtitle,
@@ -3705,7 +3734,7 @@ pub fn empty_state(ui: &mut Ui, palette: &Palette, icon: Icon, title: &str, body
     ui.add_space(48.0);
     ui.add(
         fastframe_ui::Empty::new()
-            .icon(icon.image(palette.dim, 40.0))
+            .icon(icon.image(palette.accent, 44.0))
             .title(title)
             .description(body),
     );
@@ -4045,18 +4074,22 @@ pub fn search_field(
         palette.surface
     };
     ui.painter().rect_filled(rect, height / 2.0, fill);
-    if has_focus || hovered {
+    if global || has_focus || hovered {
         let stroke = if has_focus {
-            Stroke::new(2.0, palette.text)
+            Stroke::new(2.0, palette.accent)
+        } else if hovered {
+            Stroke::new(1.0, palette.secondary.gamma_multiply(0.65))
         } else {
-            Stroke::new(1.0, palette.outline)
+            Stroke::new(1.0, palette.text.gamma_multiply(0.12))
         };
         ui.painter()
             .rect_stroke(rect, height / 2.0, stroke, egui::StrokeKind::Inside);
     }
     let leading = if global && width >= 112.0 { 48.0 } else { 34.0 };
     let icon_rect = Rect::from_min_size(rect.min, vec2(leading, height));
-    let icon_color = if has_focus || hovered {
+    let icon_color = if has_focus {
+        palette.accent
+    } else if hovered {
         palette.text
     } else {
         palette.secondary

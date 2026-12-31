@@ -6,6 +6,7 @@ pub mod artist;
 pub mod collection;
 pub(crate) mod devices;
 mod dialogs;
+mod engraving;
 pub(crate) mod friends;
 pub mod home;
 mod keys;
@@ -170,7 +171,7 @@ const GUTTER: i8 = 8;
 fn side_frame(palette: &theme::Palette, left: bool) -> Frame {
     Frame::new()
         .fill(palette.panel)
-        .corner_radius(theme::RADIUS)
+        .corner_radius(12)
         .outer_margin(Margin {
             left: if left { GUTTER } else { 0 },
             right: if left { 0 } else { GUTTER },
@@ -400,11 +401,11 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                     && app.settings.accent_from_art
                     && palette == theme::Palette::dark()
                 {
-                    let top = wash.map_or(Color32::from_gray(0x32), |(top, _)| top);
+                    let top = wash.map_or(palette.surface_active, |(top, _)| top);
                     wash = Some((home_header_color(ui.ctx(), top), palette.window));
                 }
                 if let Some((top, bottom)) = wash {
-                    paint_header(ui, rect, scrolled, top, bottom);
+                    paint_header(ui, rect, scrolled, top, bottom, page == Page::Home);
                 }
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
@@ -668,30 +669,68 @@ fn home_header_color(ctx: &Context, target: Color32) -> Color32 {
 }
 
 /// Round the visible top of the wash even as its colour scrolls away.
-fn paint_header(ui: &egui::Ui, panel: Rect, scrolled: f32, top: Color32, bottom: Color32) {
+fn paint_header(
+    ui: &egui::Ui,
+    panel: Rect,
+    scrolled: f32,
+    top: Color32,
+    bottom: Color32,
+    home: bool,
+) {
     let wash = header_rect(panel, scrolled);
-    let mut visible = wash.intersect(panel);
+    let visible = wash.intersect(panel);
     if !visible.is_positive() {
         return;
     }
-    let at = |y: f32| top.lerp_to_gamma(bottom, (y - wash.top()) / wash.height());
-    let cap = visible.height().min(f32::from(theme::RADIUS));
-    let end = visible.bottom();
-    visible.set_height(cap);
-    ui.painter().rect_filled(
-        visible,
-        CornerRadius {
-            nw: theme::RADIUS,
-            ne: theme::RADIUS,
-            ..Default::default()
-        },
-        at(visible.top()),
-    );
-    if end > visible.bottom() {
-        visible.min.y = visible.bottom();
-        visible.max.y = end;
-        widgets::paint_vertical_gradient(ui, visible, at(visible.top()), at(end));
+    // Keep an explicit translucent wash from a theme file intact. Opaque
+    // colours pool behind the sleeve, leaving a calmer field behind text.
+    let at = |x: f32, y: f32| {
+        let depth = (y - wash.top()) / wash.height();
+        let fade = if bottom == Color32::TRANSPARENT {
+            depth
+        } else {
+            let distance = x - if home { 0.85 } else { 0.15 };
+            let light = (1.0 - 1.4 * distance * distance).max(0.0);
+            1.0 - (1.0 - depth) * (0.32 + 0.68 * light)
+        };
+        top.lerp_to_gamma(bottom, fade)
+    };
+    // Sample the quarter circles at both ends more finely than the flat top.
+    let cap = visible
+        .height()
+        .min(visible.width() * 0.5)
+        .min(f32::from(theme::RADIUS));
+    let mut mesh = egui::Mesh::default();
+    const STEPS: u32 = 16;
+    let edge = |i: u32| {
+        let radians = std::f32::consts::FRAC_PI_2 * i as f32 / 5.0;
+        (cap * (1.0 - radians.cos()), cap * (1.0 - radians.sin()))
+    };
+    for column in 0..=STEPS + 10 {
+        let (x, inset) = if column < 5 {
+            let (dx, dy) = edge(column);
+            (visible.left() + dx, dy)
+        } else if column > STEPS + 5 {
+            let (dx, dy) = edge(STEPS + 10 - column);
+            (visible.right() - dx, dy)
+        } else {
+            let t = (column - 5) as f32 / STEPS as f32;
+            (
+                egui::lerp(visible.left() + cap..=visible.right() - cap, t),
+                0.0,
+            )
+        };
+        let t = (x - visible.left()) / visible.width();
+        for y in [visible.top() + inset, visible.bottom()] {
+            mesh.colored_vertex(egui::pos2(x, y), at(t, y));
+        }
+        if column > 0 {
+            let i = (column - 1) * 2;
+            mesh.add_triangle(i, i + 2, i + 1);
+            mesh.add_triangle(i + 1, i + 2, i + 3);
+        }
     }
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 /// Where the header's wash is painted: the top of the panel, moved up by

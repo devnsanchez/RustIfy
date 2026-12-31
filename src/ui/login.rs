@@ -68,8 +68,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
             super::widgets::paint_vertical_gradient(
                 ui,
                 rect,
-                palette.surface_hover,
+                palette.surface_active,
                 palette.chrome(),
+            );
+            super::engraving::lines(
+                ui,
+                rect.expand2(Vec2::new(rect.width() * 0.18, 0.0)),
+                palette.accent.gamma_multiply(0.20),
             );
             let waiting = connecting || matches!(app.auth, AuthStatus::WaitingForBrowser { .. });
             let steps = !waiting && show_steps(app, &ctx);
@@ -109,7 +114,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
             );
             Frame::new()
                 .fill(palette.panel)
-                .corner_radius(CornerRadius::same(theme::RADIUS))
+                .corner_radius(CornerRadius::same(20))
                 .inner_margin(Margin::same(36))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 16],
@@ -305,7 +310,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
             ui.add_space(4.0);
             if ui
                 .add_enabled_ui(ready, |ui| {
-                    big_button(ui, app, &gettext(locale, "Sign in with Spotify"))
+                    step_button(ui, app, &gettext(locale, "Sign in with Spotify"))
                 })
                 .inner
             {

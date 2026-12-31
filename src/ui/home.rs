@@ -39,14 +39,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
         return;
     }
-    ui.add_space(10.0);
-    let greeting = crate::util::greeting(app.locale);
-    let heading = if ui.available_width() < 560.0 {
-        26.0
-    } else {
-        32.0
-    };
-    theme::text(ui, greeting.as_ref(), theme::bold(heading), palette.text);
+    masthead(app, ui);
     ui.add_space(8.0);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(TILE_GAP);
@@ -68,6 +61,209 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Keep all eight shortcuts near the top in small windows. A tall, wide
+/// window can also show the playing sleeve and its album or podcast link.
+fn masthead_height(width: f32, viewport_height: f32) -> f32 {
+    if width < 560.0 || viewport_height < 480.0 {
+        56.0
+    } else if width < 760.0 || viewport_height < 620.0 {
+        124.0
+    } else {
+        176.0
+    }
+}
+
+fn sleeve_layout(rect: Rect, jacket: bool) -> (Rect, Rect, f32) {
+    let side = rect.height() - 20.0;
+    let disc = Rect::from_center_size(
+        rect.right_center() - vec2(side * 0.56, 0.0),
+        Vec2::splat(side * 0.96),
+    );
+    let cover = Rect::from_center_size(disc.center() - vec2(side * 0.62, 0.0), Vec2::splat(side));
+    let art_left = if jacket { cover.left() } else { disc.left() };
+    let wide = ((rect.width() - 640.0) / 480.0).clamp(0.0, 1.0);
+    let text_right = egui::lerp(rect.left()..=art_left, 0.76 - 0.18 * wide);
+    (disc, cover, text_right)
+}
+
+fn sleeve(app: &App, ui: &egui::Ui, rect: Rect, image: Option<&str>, reveal: f32) -> f32 {
+    let palette = app.palette;
+    let (disc, cover, text_right) = sleeve_layout(rect, image.is_some());
+    // End the lines behind the sleeve, even when it slides open on hover.
+    let stop = if image.is_some() {
+        cover.center()
+    } else {
+        disc.center()
+    };
+    let ornament = Rect::from_min_max(pos2(text_right, rect.top()), pos2(stop.x, rect.bottom()));
+    super::engraving::lines(ui, ornament, palette.accent.gamma_multiply(0.28));
+    let label = image
+        .filter(|_| app.settings.accent_from_art)
+        .and_then(|url| app.accents.get(url))
+        .map_or(palette.accent, |tint| {
+            tint.lerp_to_gamma(palette.accent, 0.32)
+        });
+    widgets::paint_shadow(ui, &palette, disc, disc.width() / 2.0);
+    super::engraving::record(ui, disc, &palette, label);
+    if let Some(url) = image {
+        let cover = cover.translate(vec2(-8.0 * reveal, 0.0));
+        widgets::paint_shadow(ui, &palette, cover, 9.0);
+        widgets::playing_cover(
+            ui,
+            &palette,
+            app.backend.art(),
+            "home",
+            Some(url),
+            cover,
+            9.0,
+        );
+        super::engraving::edge(ui, cover, 9.0, &palette);
+    }
+
+    text_right
+}
+
+fn masthead(app: &mut App, ui: &mut egui::Ui) {
+    let width = ui.available_width();
+    let height = masthead_height(width, ui.clip_rect().height());
+    let palette = app.palette;
+    if height < 100.0 {
+        ui.add_space(8.0);
+        let heading = theme::text(
+            ui,
+            crate::util::greeting(app.locale).as_ref(),
+            theme::bold(27.0),
+            palette.text,
+        );
+        let right = ui.max_rect().right();
+        if right - heading.rect.right() > 100.0 {
+            let bounds = Rect::from_center_size(
+                pos2(right - 44.0, heading.rect.center().y),
+                vec2(88.0, 36.0),
+            );
+            super::engraving::lines(ui, bounds, palette.accent.gamma_multiply(0.35));
+        }
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let now = app.now_playing().filter(|now| !now.title.trim().is_empty());
+    let image = now.as_ref().and_then(|now| app.small_art(now, height));
+    let target = now.as_ref().and_then(|now| {
+        now.album_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .map(|id| (id, true))
+            .or_else(|| {
+                now.show_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .map(|id| (id, false))
+            })
+    });
+    let link =
+        target.map(|_| ui.interact(rect, ui.make_persistent_id("home-album"), Sense::click()));
+    let reveal = link.as_ref().map_or(0.0, |link| {
+        ui.ctx()
+            .animate_bool(link.id.with("sleeve"), link.hovered() || link.has_focus())
+    });
+    let text_right = sleeve(app, ui, rect, image, reveal);
+    let playing = now.as_ref().is_some_and(|now| now.playing && !now.resuming);
+    let (caption, title) = match now.as_ref() {
+        Some(now) if playing => (
+            gettext(app.locale, "Now playing"),
+            std::borrow::Cow::Borrowed(now.title.as_str()),
+        ),
+        Some(now) => (
+            crate::util::greeting(app.locale),
+            std::borrow::Cow::Borrowed(now.title.as_str()),
+        ),
+        None => (
+            gettext(app.locale, "Home"),
+            crate::util::greeting(app.locale),
+        ),
+    };
+    let icon = if playing {
+        Icon::AudioLines
+    } else {
+        Icon::Music
+    };
+    let large = height > 140.0;
+    let center = rect.center().y + if now.is_some() { 0.0 } else { 12.0 };
+    let offset = if large { 48.0 } else { 36.0 };
+    let left = rect.left() + 4.0;
+    let line = |left, y, text: &str, font, color| {
+        let galley = widgets::ellipsized(ui, text, font, color, text_right - left, 1);
+        let bounds = Rect::from_min_max(pos2(left, y), pos2(text_right, y));
+        let mut pos = crate::bidi::galley_pos(bounds, &galley);
+        pos.y -= galley.size().y * 0.5;
+        ui.painter().galley(pos, galley, color);
+    };
+    let glyph = Rect::from_center_size(pos2(left + 10.0, center - offset), Vec2::splat(20.0));
+    theme::paint_icon(ui, icon, glyph, 20.0, palette.accent);
+    line(
+        left + 28.0,
+        center - offset,
+        &caption,
+        theme::semibold(14.0),
+        palette.accent,
+    );
+    let size = if large { 54.0 } else { 36.0 };
+    let measured = ui
+        .painter()
+        .layout_no_wrap(title.to_string(), theme::bold(size), palette.text);
+    let size = (size * (text_right - left) / measured.size().x.max(1.0)).clamp(24.0, size);
+    line(left, center, &title, theme::bold(size), palette.text);
+    if let Some(now) = &now {
+        let detail =
+            if now.album_name.is_empty() || now.subtitle == now.album_name || now.is_episode {
+                now.subtitle.clone()
+            } else if now.subtitle.is_empty() {
+                now.album_name.clone()
+            } else {
+                format!("{}  ·  {}", now.subtitle, now.album_name)
+            };
+        line(
+            left,
+            center + offset,
+            &detail,
+            theme::medium(if large { 17.0 } else { 15.0 }),
+            palette.text,
+        );
+        if let (Some((id, album)), Some(link)) = (target, link) {
+            let hint = gettext(
+                app.locale,
+                if album {
+                    "Go to album"
+                } else {
+                    "Go to podcast"
+                },
+            );
+            let link = link
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("{hint} · {title}"));
+            link.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    format!("{hint} · {title}, {detail}"),
+                )
+            });
+            theme::focus_ring(ui, &link);
+            if link.clicked() {
+                let page = if album {
+                    Page::Album(id.to_owned())
+                } else {
+                    Page::Show(id.to_owned())
+                };
+                app.actions.push(Action::Open(page));
+            }
+        }
+    }
+}
+
 struct Tile {
     image: Option<String>,
     name: String,
@@ -80,7 +276,7 @@ struct Tile {
     song: Option<crate::api::models::Track>,
 }
 
-/// The height of a quick-access tile, and so the side of its cover.
+/// The tile reserves four points around its jacket.
 const TILE_HEIGHT: f32 = 56.0;
 const TILE_GAP: f32 = 8.0;
 /// How many quick-access tiles Home shows, as Spotify does.
@@ -347,15 +543,31 @@ fn paint_tile(
     let reveal = hovered || response.has_focus() || ui.memory(|m| m.has_focus(play_id));
     let show_play = reveal && tile.uri.is_some();
     let strength = ui.ctx().animate_bool(response.id.with("highlight"), reveal);
-    let fill = palette.text.gamma_multiply(if palette.dark {
-        0.10 + 0.11 * strength
+    let fill = if playing {
+        palette.accent.gamma_multiply(0.17 + 0.12 * strength)
     } else {
-        0.07 + 0.08 * strength
-    });
-    let corner = theme::RADIUS_SMALL;
+        palette
+            .panel
+            .gamma_multiply(0.78)
+            .lerp_to_gamma(palette.surface_hover, strength)
+    };
+    let corner = theme::RADIUS;
     ui.painter()
         .rect_filled(rect, CornerRadius::same(corner), fill);
-    let cover = Rect::from_min_size(rect.min, Vec2::splat(TILE_HEIGHT));
+    ui.painter().rect_stroke(
+        rect,
+        corner,
+        (
+            1.0,
+            if playing {
+                palette.accent.gamma_multiply(0.53)
+            } else {
+                palette.text.gamma_multiply(0.07 + strength * 0.12)
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let cover = Rect::from_min_size(rect.min + Vec2::splat(4.0), Vec2::splat(TILE_HEIGHT - 8.0));
     if tile.liked {
         super::sidebar::liked_cover(ui, cover, f32::from(corner));
     } else {
@@ -388,7 +600,7 @@ fn paint_tile(
         let title = widgets::ellipsized(
             ui,
             &tile.name,
-            theme::bold(if compact { 14.0 } else { 15.0 }),
+            theme::semibold(if compact { 14.0 } else { 15.0 }),
             palette.text,
             text_rect.width(),
             2,
@@ -1136,6 +1348,31 @@ mod tests {
     use crate::api::models::ResumePoint;
 
     #[test]
+    fn home_keeps_shortcuts_close_in_small_windows() {
+        assert_eq!(masthead_height(1080.0, 420.0), 56.0);
+        assert_eq!(masthead_height(420.0, 800.0), 56.0);
+        assert_eq!(masthead_height(650.0, 500.0), 124.0);
+        assert_eq!(masthead_height(900.0, 650.0), 176.0);
+    }
+
+    #[test]
+    fn the_sleeve_leaves_room_for_text_and_keeps_its_disc_inside_the_page() {
+        for width in [560.0, 759.0, 760.0, 980.0, 2500.0] {
+            for height in [480.0, 620.0, 900.0] {
+                let rect = Rect::from_min_size(
+                    pos2(32.0, 24.0),
+                    vec2(width, masthead_height(width, height)),
+                );
+                let (disc, cover, end) = sleeve_layout(rect, true);
+                assert!(rect.contains_rect(disc) && rect.contains_rect(cover));
+                assert!(end - rect.left() > 280.0);
+                assert!(end + 8.0 < cover.left() && cover.right() < disc.center().x);
+                assert!(sleeve_layout(rect, false).2 > end);
+            }
+        }
+    }
+
+    #[test]
     fn quick_access_keeps_two_rows_when_four_columns_fit() {
         for width in [728.0, 960.0, 1280.0, 2560.0] {
             assert_eq!(TILES.div_ceil(tile_columns(width)), 2);
@@ -1154,7 +1391,8 @@ mod tests {
         assert_eq!(hovered_tint(&ctx), None);
         set_hovered_tint(&ctx, Some("cover-b"));
         for _ in 0..2 {
-            let _ = ctx.run_ui(Default::default(), |_| {});
+            let mut output = ctx.run_ui(Default::default(), |_| {});
+            output.textures_delta.clear();
         }
         assert_eq!(hovered_tint(&ctx), None);
     }
@@ -1189,10 +1427,7 @@ mod tests {
             .collect()
     }
 
-    /// A tile's cover is 56 points. Spotify's 64 pixel rendition would be
-    /// blurry even at 100%, so the tile takes the 300 pixel one and scales
-    /// it down; at 300% the 300 pixel one still has a quarter more pixels
-    /// than the tile shows.
+    /// Ask for the full tile size to keep the inset cover crisp on high DPI.
     #[cfg(feature = "demo")]
     #[test]
     fn quick_access_tiles_ask_for_art_the_display_can_show() {

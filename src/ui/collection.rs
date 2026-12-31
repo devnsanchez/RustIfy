@@ -146,7 +146,7 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 }));
             }
         }
-        let radius = if hero.round { cover_size / 2.0 } else { 6.0 };
+        let radius = if hero.round { cover_size / 2.0 } else { 11.0 };
         widgets::paint_shadow(ui, &palette, rect, radius);
         if hero.liked {
             super::sidebar::liked_cover(ui, rect, radius);
@@ -167,6 +167,7 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 Some(app.backend.art()),
             );
         }
+        super::engraving::edge(ui, rect, radius, &palette);
         ui.vertical(|ui| {
             let width = ui.available_width();
             ui.set_width(width);
@@ -174,7 +175,7 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
             if cover_size > 60.0 {
                 ui.add_space(cover_size * 0.16);
             }
-            theme::text(ui, hero.kind.as_ref(), theme::medium(12.5), palette.text);
+            theme::text(ui, hero.kind.as_ref(), theme::semibold(13.0), palette.text);
             let mut size = if cover_size > 200.0 { 76.0 } else { 46.0 };
             loop {
                 let galley = ui.painter().layout_no_wrap(
@@ -1093,8 +1094,7 @@ impl fastframe_ui::DragStyle for NoDropHighlight {
 /// headings that take the accent while they sort the list, and the line
 /// under them inset from the page's edges. The picked rows are App's,
 /// which the table shows as selected (`TableDelegate::is_selected`). The
-/// playing row (`TableDelegate::is_current`) has no fill of its own: its
-/// number and title already say it plays.
+/// playing row gets the same subtle wash as standalone track lists.
 struct SongTableStyle {
     palette: Palette,
 }
@@ -1505,6 +1505,14 @@ impl SongRows<'_, '_> {
         // wash the song lists give it, which the table does not know of.
         if drawn.response.has_focus() && !track_row.picked && !ui.rect_contains_pointer(shifted) {
             widgets::paint_row_fill(ui, &palette, shifted, false, true, true);
+        }
+        if drawn.look.is_current {
+            widgets::current_track(
+                ui,
+                shifted,
+                &palette,
+                track_row.picked || drawn.look.hovered,
+            );
         }
         ui.set_clip_rect(cell_clip);
         self.drawn.push(drawn);

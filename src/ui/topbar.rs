@@ -260,6 +260,10 @@ fn row(app: &mut App, ui: &mut egui::Ui, left: f32, right: f32) {
             ui.add_space(left + 18.0);
             let (logo, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
             theme::logo(ui, logo.center(), logo.width());
+            if width - left - right >= 1060.0 {
+                theme::text(ui, "RustIfy", theme::bold(20.0), palette.text);
+                ui.add_space(12.0);
+            }
             ui.add_space(8.0);
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
             if !app.settings.sidebar_visible {
@@ -404,10 +408,14 @@ fn row(app: &mut App, ui: &mut egui::Ui, left: f32, right: f32) {
                 ui,
                 if home { Icon::HouseFilled } else { Icon::House },
                 HOME_SIZE,
-                palette.surface,
+                if home {
+                    palette.surface_active
+                } else {
+                    palette.surface
+                },
                 palette.surface_hover,
                 if home {
-                    palette.text
+                    palette.accent
                 } else {
                     palette.secondary
                 },

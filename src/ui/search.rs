@@ -407,37 +407,49 @@ fn top_result(
         ui.allocate_exact_size(vec2(ui.available_width(), 232.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = ui.rect_contains_pointer(rect);
-        let fill = if hovered {
-            palette.surface_hover
-        } else {
-            palette.surface
-        };
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
+        let hover = ui
+            .ctx()
+            .animate_bool(response.id.with("result"), hovered || response.has_focus());
+        let fill = palette.surface.lerp_to_gamma(palette.surface_hover, hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(14), fill);
+        super::engraving::edge(ui, rect, 14.0, &palette);
         let image_rect =
             Rect::from_min_size(rect.min + vec2(20.0, 20.0), Vec2::splat(TOP_RESULT_ART));
-        widgets::paint_shadow(ui, &palette, image_rect, if round { 48.0 } else { 6.0 });
+        if rect.width() >= 230.0 {
+            let lines = Rect::from_min_max(
+                image_rect.left_top(),
+                pos2(rect.right() - 12.0, image_rect.bottom()),
+            );
+            super::engraving::lines(ui, lines, palette.accent.gamma_multiply(0.22));
+        }
+        let radius = if round { 48.0 } else { 10.0 };
+        widgets::paint_shadow(ui, &palette, image_rect, radius);
         widgets::paint_cover(
             ui,
             &palette,
             image,
             image_rect,
-            if round { 48.0 } else { 6.0 },
+            radius,
             if round { Icon::User } else { Icon::Music },
             Some(app.backend.art()),
         );
+        super::engraving::edge(ui, image_rect, radius, &palette);
         let text_clip = Rect::from_min_max(
             pos2(rect.left() + 20.0, image_rect.bottom() + 12.0),
             pos2(rect.right() - 20.0, rect.bottom()),
         );
         let painter = ui.painter().with_clip_rect(text_clip);
-        crate::bidi::paint_line(
-            &painter,
-            text_clip.left(),
-            text_clip.right(),
-            text_clip.top() + 16.0,
+        let heading = widgets::ellipsized(
+            ui,
             title,
             theme::bold(26.0),
+            palette.text,
+            text_clip.width(),
+            1,
+        );
+        painter.galley(
+            crate::bidi::galley_pos(text_clip, &heading),
+            heading,
             palette.text,
         );
         match subtitle {
@@ -480,7 +492,9 @@ fn top_result(
                 );
             }
         }
-        if hovered && let Some(uri) = &play_uri {
+        if (hovered || response.has_focus())
+            && let Some(uri) = &play_uri
+        {
             let button = Rect::from_center_size(
                 pos2(rect.right() - 44.0, rect.bottom() - 44.0),
                 Vec2::splat(48.0),
@@ -516,6 +530,8 @@ fn top_result(
             }
         }
     }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), title));
+    theme::focus_ring(ui, &response);
     if response.clicked() && !subtitle_clicked && page != Page::Search {
         app.actions.push(Action::Open(page));
     }

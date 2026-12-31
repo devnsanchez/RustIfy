@@ -1205,7 +1205,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             ui,
             Icon::Library,
             21.0,
-            palette.secondary,
+            palette.accent,
             palette.text,
             super::keys::platform_shortcut(
                 &gettext(locale, "Hide sidebar (Ctrl+B)"),
@@ -1544,11 +1544,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             CornerRadius::same(6),
                             palette.surface_active,
                         );
-                        // Reserve the existing left padding for the suite marker.
-                        let y = rect.center().y - if compact { 0.0 } else { 9.0 };
                         ui.painter().rect_filled(
-                            Rect::from_center_size(pos2(rect.left() + 3.0, y), vec2(2.0, 14.0)),
-                            1.0,
+                            Rect::from_center_size(
+                                rect.left_center() + vec2(2.5, 0.0),
+                                vec2(3.0, rect.height() * 0.45),
+                            ),
+                            1.5,
                             palette.accent,
                         );
                     } else if response.hovered() {
@@ -1632,15 +1633,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             } else {
                                 LIBRARY_ITEM_PADDING
                             };
-                        let painter = ui.painter().with_clip_rect(Rect::from_min_max(
-                            pos2(text_left, rect.top()),
-                            pos2(text_right, rect.bottom()),
-                        ));
-                        crate::bidi::paint_line(
-                            &painter,
-                            text_left,
-                            text_right,
-                            rect.center().y,
+                        library_text(
+                            ui,
+                            Rect::from_min_max(
+                                pos2(text_left, rect.top()),
+                                pos2(text_right, rect.bottom()),
+                            ),
                             &entry.name,
                             if active {
                                 theme::semibold(13.5)
@@ -1677,15 +1675,15 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             } else {
                                 LIBRARY_ITEM_PADDING
                             };
-                        let painter = ui.painter().with_clip_rect(Rect::from_min_max(
-                            pos2(text_left, rect.top()),
-                            pos2(text_right, rect.bottom()),
-                        ));
-                        crate::bidi::paint_line(
-                            &painter,
-                            text_left,
-                            text_right,
-                            rect.center().y - 9.0,
+                        let line = |y| {
+                            Rect::from_min_max(
+                                pos2(text_left, y - 10.0),
+                                pos2(text_right, y + 10.0),
+                            )
+                        };
+                        library_text(
+                            ui,
+                            line(rect.center().y - 9.0),
                             &entry.name,
                             if active {
                                 theme::semibold(15.0)
@@ -1694,11 +1692,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             },
                             name_color,
                         );
-                        crate::bidi::paint_line(
-                            &painter,
-                            text_left,
-                            text_right,
-                            rect.center().y + 10.0,
+                        library_text(
+                            ui,
+                            line(rect.center().y + 10.0),
                             &entry.subtitle,
                             theme::regular(13.0),
                             palette.secondary,
@@ -1798,24 +1794,16 @@ fn grid_layout(width: f32) -> GridLayout {
     }
 }
 
-fn paint_grid_text(
-    ui: &egui::Ui,
-    rect: Rect,
-    text: &str,
-    font: egui::FontId,
-    color: egui::Color32,
-) {
-    let galley = crate::bidi::layout(
-        ui.painter(),
-        text,
-        font,
-        color,
-        rect.width(),
-        1,
-        Some(crate::bidi::ELLIPSIS),
-    );
+fn library_text(ui: &egui::Ui, rect: Rect, text: &str, font: egui::FontId, color: egui::Color32) {
+    if !rect.is_positive() {
+        return;
+    }
+    let galley = super::widgets::ellipsized(ui, text, font, color, rect.width(), 1);
+    let mut origin = crate::bidi::galley_pos(rect, &galley);
+    origin.y = rect.center().y - galley.size().y * 0.5;
     ui.painter()
-        .galley(crate::bidi::galley_pos(rect, &galley), galley, color);
+        .with_clip_rect(rect)
+        .galley(origin, galley, color);
 }
 
 fn grid_reorder_slot(
@@ -1968,7 +1956,7 @@ fn library_grid(
 
                             let text_left = rect.left() + LIBRARY_ITEM_PADDING;
                             let text_width = (rect.width() - LIBRARY_ITEM_PADDING * 2.0).max(0.0);
-                            paint_grid_text(
+                            library_text(
                                 ui,
                                 Rect::from_min_size(
                                     pos2(text_left, cover_rect.bottom() + 4.0),
@@ -1982,7 +1970,7 @@ fn library_grid(
                                     palette.text
                                 },
                             );
-                            paint_grid_text(
+                            library_text(
                                 ui,
                                 Rect::from_min_size(
                                     pos2(text_left, cover_rect.bottom() + 23.0),

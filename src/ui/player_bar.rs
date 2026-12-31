@@ -66,6 +66,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if visualizer(app, ui, behind, now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
+            ui.painter().hline(
+                behind.x_range(),
+                behind.top() + 0.5,
+                (1.0, palette.text.gamma_multiply(0.09)),
+            );
             // Its empty space is the visualizer's control, as Winamp's
             // visualizer was: a click moves to the next mode. The controls
             // drawn after it take their own clicks.
@@ -424,14 +429,18 @@ fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Col
 fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option<&NowPlaying>) {
     let palette = app.palette;
     let cy = region.center().y;
-    let cover_rect = Rect::from_min_size(pos2(region.left(), cy - 28.0), Vec2::splat(56.0));
+    let compact = region.width() < 270.0;
+    let side = if compact { 56.0 } else { 60.0 };
+    let radius = 9.0;
+    let cover_rect = Rect::from_min_size(pos2(region.left(), cy - side / 2.0), Vec2::splat(side));
+    let text_left = cover_rect.right() + if compact { 10.0 } else { 14.0 };
+    let title_font = theme::semibold(if compact { 14.0 } else { 15.0 });
 
     let Some(now) = now else {
-        super::widgets::paint_cover(ui, &palette, None, cover_rect, 4.0, Icon::Music, None);
-        let text_left = cover_rect.right() + 12.0;
+        super::widgets::paint_cover(ui, &palette, None, cover_rect, radius, Icon::Music, None);
         let text_rect = Rect::from_min_size(
-            pos2(text_left, cy - 17.0),
-            vec2((region.right() - text_left - 8.0).max(40.0), 34.0),
+            pos2(text_left, cy - 18.0),
+            vec2((region.right() - text_left - 8.0).max(40.0), 36.0),
         );
         let mut text_ui = ui.new_child(
             UiBuilder::new()
@@ -442,8 +451,8 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         theme::text(
             &mut text_ui,
             gettext(app.locale, "Nothing playing"),
-            theme::medium(14.0),
-            palette.secondary,
+            title_font,
+            palette.text,
         );
         theme::text(
             &mut text_ui,
@@ -454,6 +463,13 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         return;
     };
 
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 3],
+        blur: 10,
+        spread: 0,
+        color: palette.shadow,
+    };
+    ui.painter().add(shadow.as_shape(cover_rect, radius));
     super::widgets::playing_cover(
         ui,
         &palette,
@@ -461,7 +477,13 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         "player-bar",
         app.small_art(now, cover_rect.width()),
         cover_rect,
-        4.0,
+        radius,
+    );
+    ui.painter().rect_stroke(
+        cover_rect,
+        radius,
+        (1.0, palette.text.gamma_multiply(0.14)),
+        egui::StrokeKind::Inside,
     );
     let song = app.now_playing_item();
     let drag_sense = if song.is_some() {
@@ -514,7 +536,6 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         }
     }
     let save_width = if now.is_episode { 0.0 } else { 42.0 };
-    let text_left = cover_rect.right() + 12.0;
     let text_width = (region.right() - text_left - save_width).max(40.0);
     // What Soloist reports for the song, on a line of its own under the
     // artist, as Spotify's Lossless is. Without it the two lines stay centred.
@@ -531,7 +552,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     let displayed_text_width: f32 = {
         let title =
             ui.painter()
-                .layout_no_wrap(now.title.clone(), theme::medium(14.0), palette.text);
+                .layout_no_wrap(now.title.clone(), title_font.clone(), palette.text);
         let subtitle = ui.painter().layout_no_wrap(
             now.subtitle.clone(),
             theme::regular(12.0),
@@ -550,7 +571,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             .max(format)
             .min(text_width)
     };
-    let text_height = if format.is_some() { 53.0 } else { 36.0 };
+    let text_height = if format.is_some() { 56.0 } else { 38.0 };
     let info_rect = Rect::from_min_size(
         pos2(text_left, cy - text_height / 2.0),
         vec2(text_width, text_height),
@@ -566,9 +587,9 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     // A title with nowhere to go reads as plain text: only a real
     // destination earns the link's underline.
     let title_response = if now.album_id.is_some() || now.show_id.is_some() {
-        theme::link(&mut text_ui, &now.title, theme::medium(14.0), palette.text)
+        theme::link(&mut text_ui, &now.title, title_font, palette.text)
     } else {
-        theme::text(&mut text_ui, &now.title, theme::medium(14.0), palette.text)
+        theme::text(&mut text_ui, &now.title, title_font, palette.text)
     }
     .interact(drag_sense);
     if title_response.clicked() {
@@ -765,14 +786,24 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
 }
 
 /// Keep the play target a little larger than its painted disc.
-const PLAY_DIAMETER: f32 = 34.0;
-const TRANSPORT_WIDTHS: [f32; 5] = [30.0, 32.0, 36.0, 32.0, 30.0];
+const PLAY_DIAMETER: f32 = 38.0;
+const TRANSPORT_WIDTHS: [f32; 5] = [30.0, 32.0, 40.0, 32.0, 30.0];
 const TRANSPORT_GAP: f32 = 12.0;
 
-/// A persistent dot also identifies the active mode without relying on colour.
-fn active_dot(ui: &egui::Ui, response: &egui::Response, accent: Color32) {
+/// A persistent underline identifies active modes without relying on colour.
+fn active_mark(ui: &egui::Ui, response: &egui::Response, accent: Color32) {
     let center = response.rect.center() + vec2(0.0, 13.0);
-    ui.painter().circle_filled(center, 2.0, accent);
+    ui.painter()
+        .rect_filled(Rect::from_center_size(center, vec2(9.0, 2.5)), 2.0, accent);
+}
+
+/// Keep the original text-coloured disc and its hover on user themes.
+fn disc_colors(palette: &theme::Palette) -> (Color32, Color32, Color32) {
+    if *palette == theme::Palette::dark() || *palette == theme::Palette::light() {
+        (palette.accent, palette.accent_hover, palette.on_accent)
+    } else {
+        (palette.text, palette.text_hover(), palette.chrome())
+    }
 }
 
 /// The transport's buttons from Shuffle to Repeat, centred in the bar.
@@ -819,7 +850,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     let widths = TRANSPORT_WIDTHS;
     let mut x = region.center().x - transport_width() / 2.0;
     let mut slot = |width: f32| {
-        let rect = Rect::from_center_size(pos2(x + width / 2.0, cy), vec2(width, 36.0));
+        let rect = Rect::from_center_size(pos2(x + width / 2.0, cy), vec2(width, widths[2]));
         x += width + TRANSPORT_GAP;
         rect
     };
@@ -858,7 +889,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         )
     });
     if shuffle {
-        active_dot(ui, &shuffle_button, palette.accent);
+        active_mark(ui, &shuffle_button, palette.accent);
     }
     if shuffle_button.clicked() {
         app.actions.push(Action::ToggleShuffle);
@@ -882,13 +913,21 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     }
 
     let disc = slot(widths[2]);
+    let (fill, hover, ink) = disc_colors(&palette);
+    let rim = disc.expand(2.0);
+    ui.painter().rect_stroke(
+        rim,
+        rim.width() / 2.0,
+        (1.0, fill.gamma_multiply(if playing { 0.38 } else { 0.18 })),
+        egui::StrokeKind::Inside,
+    );
     if transport_shows_spinner(app, now) {
         let mut cell = centered(ui, disc);
         theme::circle_spinner(
             &mut cell,
             PLAY_DIAMETER,
-            palette.text,
-            palette.chrome(),
+            fill,
+            ink,
             &gettext(app.locale, "Loading…"),
         );
     } else {
@@ -897,7 +936,6 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         } else {
             Icon::PlayFilled
         };
-        let hover = palette.text_hover();
         let id = transport_id(ui, "play");
         if theme::circle_button_in_cell(
             ui,
@@ -905,9 +943,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
             disc,
             icon,
             PLAY_DIAMETER,
-            palette.text,
+            fill,
             hover,
-            palette.chrome(),
+            ink,
             &if playing {
                 gettext(app.locale, "Pause")
             } else {
@@ -967,15 +1005,13 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         &tooltip,
     );
     if repeat != RepeatMode::Off {
-        active_dot(ui, &repeat_button, palette.accent);
+        active_mark(ui, &repeat_button, palette.accent);
     }
     if repeat_button.clicked() {
         app.actions.push(Action::CycleRepeat);
     }
 
-    // Progress row, just below the buttons (disc bottom + 6px gap + half of
-    // the time text's line height).
-    let row_cy = cy + 31.0;
+    let row_cy = cy + 33.0;
     let slider_width = (region.width() - 120.0).clamp(120.0, 620.0);
     let (position, duration) = now
         .map(|now| (now.position_ms, now.duration_ms))
@@ -994,7 +1030,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         pos2(slider_left - 8.0, row_cy),
         egui::Align2::RIGHT_CENTER,
         util::format_duration_ms(shown_position),
-        theme::regular(12.0),
+        theme::medium(12.0),
         time_color,
     );
     let slider_rect =
@@ -1007,9 +1043,15 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     } else {
         0.0
     };
+    // The elapsed segment echoes the disc. Keep the volume rail neutral.
+    let progress = theme::Palette {
+        text: fill,
+        accent: hover,
+        ..palette
+    };
     match thin_slider_at(
         ui,
-        &palette,
+        &progress,
         egui::Id::unique("seek-slider"),
         &gettext(app.locale, "Playback position (%)"),
         fraction,
@@ -1030,7 +1072,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         pos2(slider_left + slider_width + 8.0, row_cy),
         egui::Align2::LEFT_CENTER,
         util::format_duration_ms(duration),
-        theme::regular(12.0),
+        theme::medium(12.0),
         time_color,
     );
 }
@@ -1167,7 +1209,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         };
         let button = theme::icon_button(ui, icon, 18.0, color, hover, tooltip);
         if active {
-            active_dot(ui, &button, palette.accent);
+            active_mark(ui, &button, palette.accent);
         }
         button
     };
@@ -1314,14 +1356,51 @@ mod player_bar_tint_tests {
     }
 
     #[test]
-    fn dark_player_is_black_with_a_subtle_artwork_tint() {
+    fn built_in_bars_tint_the_window_colour() {
+        let art = Color32::from_rgb(90, 150, 200);
+        for palette in [Palette::dark(), Palette::light()] {
+            let ctx = egui::Context::default();
+            let base = palette.chrome();
+            assert_eq!(frame(&ctx, 0.0, base, None), palette.window);
+            frame(&ctx, 0.1, base, Some(art));
+            assert_eq!(
+                frame(&ctx, 0.6, base, Some(art)),
+                super::super::blend(palette.window, art, TINT_STRENGTH)
+            );
+        }
+    }
+
+    #[test]
+    fn custom_black_player_keeps_a_subtle_artwork_tint() {
         let ctx = egui::Context::default();
-        let base = Palette::dark().chrome();
+        let base = Palette {
+            panel: Color32::BLACK,
+            ..Palette::dark()
+        }
+        .chrome();
         assert_eq!(frame(&ctx, 0.0, base, None), Color32::BLACK);
         frame(&ctx, 0.1, base, Some(Color32::WHITE));
         let tinted = frame(&ctx, 0.6, base, Some(Color32::WHITE));
         assert!((1..=40).contains(&tinted.r()));
         assert_eq!(tinted, Color32::from_gray(tinted.r()));
+    }
+
+    #[test]
+    fn built_in_discs_keep_their_glyph_legible_on_hover_and_at_rest() {
+        let luminance = |color: Color32| {
+            let rgb = egui::Rgba::from(color);
+            0.2126 * rgb.r() + 0.7152 * rgb.g() + 0.0722 * rgb.b()
+        };
+        for palette in [Palette::dark(), Palette::light()] {
+            let (fill, hover, ink) = disc_colors(&palette);
+            assert_eq!(fill, palette.accent);
+            assert_ne!(fill, hover);
+            for background in [fill, hover] {
+                let a = luminance(background);
+                let b = luminance(ink);
+                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+            }
+        }
     }
 
     #[test]

@@ -929,10 +929,16 @@ fn paint_circle_button(
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered();
-        let grow = if hovered { 1.05 } else { 1.0 };
+        let hover = ui
+            .ctx()
+            .animate_bool(response.id.with("disc-hover"), response.hovered());
+        let grow = if response.is_pointer_button_down_on() {
+            0.96
+        } else {
+            1.0 + 0.05 * hover
+        };
         let radius = diameter / 2.0 * grow;
-        let fill = if hovered { fill_hover } else { fill };
+        let fill = fill.lerp_to_gamma(fill_hover, hover);
         ui.painter().circle_filled(rect.center(), radius, fill);
         let icon_size = diameter * 0.46;
         let offset = play_glyph_offset(icon, icon_size);
