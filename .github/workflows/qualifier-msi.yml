@@ -1,4 +1,4 @@
-name: Qualification du MSI RustIfy 1.0.0
+name: Qualification du MSI RustIfy 1.1.0
 
 on:
   workflow_dispatch:
@@ -23,9 +23,9 @@ jobs:
         shell: pwsh
     env:
       MODE: ${{ matrix.mode }}
-      SOURCE_SHA: '73fbcb5644925dabfc5ae9d5ff6df7dd7936e108'
-      MSI_SHA: '3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589'
-      OLD_SHA: 'ef0814e7e63e088fc1acb77628d3ac3906aec8c771c3a3fc0e38d39ee50566e1'
+      SOURCE_SHA: 'c768db1f5dd2fc881f6a6c8a3f1183a7cd4140c8'
+      MSI_SHA: '07366b82846c21867f81b5163b0603b0294edd74a560555d4d1c2ec884f130eb'
+      OLD_SHA: '3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589'
     steps:
       - name: Vérifier la révision et le brouillon privé
         env:
@@ -38,21 +38,21 @@ jobs:
           $repo = 'devnsanchez/RustIfy'
           $diff = gh api "repos/$repo/compare/$env:SOURCE_SHA...$env:GITHUB_SHA" | ConvertFrom-Json
           if ($LASTEXITCODE -or $diff.status -cne 'ahead' -or $diff.merge_base_commit.sha -cne $env:SOURCE_SHA -or
-              $diff.files.Count -ne 5 -or $diff.files.filename -cnotcontains '.github/workflows/qualifier-msi.yml' -or
-              @($diff.files | Where-Object { $_.filename -cnotmatch '^([.]github/workflows/qualifier-msi[.]yml|README[.]md|docs/apercus/file-(attente|claire|sombre)[.]png)$' }).Count) {
+              $diff.files.Count -ne 1 -or $diff.files[0].filename -cne '.github/workflows/qualifier-msi.yml' -or
+              $diff.files[0].status -cne 'modified') {
             throw 'Sources applicatives modifiées depuis la fabrication.'
           }
           $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
           if ($LASTEXITCODE) { throw 'Brouillon inaccessible.' }
-          $draft = @($releases | Where-Object tag_name -CEQ 'v1.0.0')
-          if ($draft.Count -ne 1 -or $draft[0].id -ne 504064450 -or !$draft[0].draft -or $draft[0].prerelease -or
+          $draft = @($releases | Where-Object tag_name -CEQ 'v1.1.0')
+          if ($draft.Count -ne 1 -or $draft[0].id -ne 505455188 -or !$draft[0].draft -or $draft[0].prerelease -or
               $draft[0].target_commitish -cne $env:SOURCE_SHA -or $draft[0].assets.Count -ne 3) {
             throw 'Brouillon inattendu.'
           }
           $pins = @{
-            'RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi' = $env:MSI_SHA
-            'checksums.txt' = '5f7da78615a1f18971c16314d5797cf821787510af93d3878f44f984bd93172b'
-            'CONFIDENTIALITE.md' = '1e1398e7c7daff70b1bf56d7edb6fe2e1a2e3a1a648bed035aeacea364ae7b9b'
+            'RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi' = $env:MSI_SHA
+            'checksums.txt' = '9cc503b12ae2d1ba5c98836facc410926deaed5da8823e72acc0df4d5ea2f807'
+            'CONFIDENTIALITE.md' = 'ec48cb17bc4fa432a7277244685daba888042d29c7a974287008fb1fea184a6f'
           }
           foreach ($name in $pins.Keys) {
             $asset = @($draft[0].assets | Where-Object name -CEQ $name)
@@ -65,7 +65,7 @@ jobs:
                 (Get-FileHash -LiteralPath $file).Hash -ne $pins[$name]) { throw 'Octets différents du paquet audité.' }
           }
           Write-Host "Brouillon $($draft[0].id), révision $env:SOURCE_SHA, MSI $env:MSI_SHA"
-      - name: Vérifier installation, mise à niveau et conservation du profil fictif
+      - name: Vérifier installation, mise à niveau, désinstallation et conservation du profil fictif
         run: |
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
@@ -83,13 +83,20 @@ jobs:
           $binary = Join-Path $directory 'RustIfy.exe'
           $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'RustIfy (x64).lnk'
           $registered = 'HKCU:\Software\RustIfy\WindowsX64'
+          $protocol = 'HKCU:\Software\Classes\RustIfy.x64.spotify'
+          $registeredApps = 'HKCU:\Software\RegisteredApplications'
+          function Test-RegisteredApp {
+              $key = Get-Item -LiteralPath $registeredApps -ErrorAction SilentlyContinue
+              return $null -ne $key -and $key.GetValueNames() -contains 'RustIfy x64'
+          }
+          if (Test-RegisteredApp) { throw 'Application déjà enregistrée.' }
           $files = @(
               (Join-Path $env:APPDATA 'paolino\spotifast\config\settings.json'),
               (Join-Path $env:APPDATA 'paolino\spotifast\data\history.json'),
               (Join-Path $env:LOCALAPPDATA 'paolino\spotifast\data\session.json')
           )
           $marks = @{}
-          foreach ($path in ($files + @($directory,$registered,$shortcut))) {
+          foreach ($path in ($files + @($directory,$registered,$shortcut,$protocol))) {
               if (Test-Path -LiteralPath $path) { throw 'Poste de test non vierge.' }
           }
           if (@($installer.RelatedProducts($upgrade)).Count) { throw 'Un paquet existe déjà.' }
@@ -98,6 +105,14 @@ jobs:
               if ((Get-Process -Name RustIfy -ErrorAction SilentlyContinue) -or
                   (Get-Event -SourceIdentifier $watch -ErrorAction SilentlyContinue)) {
                   throw 'Démarrage du lecteur détecté.'
+              }
+          }
+          function New-TestProfile {
+              foreach ($path in $files) {
+                  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+                  if (Test-Path -LiteralPath $path) { throw 'Profil préexistant.' }
+                  [IO.File]::WriteAllText($path, ('{"fixture":"' + [guid]::NewGuid().ToString('N') + '"}'))
+                  $marks[$path] = (Get-FileHash -LiteralPath $path).Hash
               }
           }
           function Assert-Profile {
@@ -120,13 +135,15 @@ jobs:
               if ($family.Count -ne 1 -or $installer.ProductState($family[0]) -ne 5 -or
                   $installer.ProductInfo($family[0], 'ProductName') -cne 'RustIfy' -or
                   $installer.ProductInfo($family[0], 'VersionString') -cne $Version) { throw 'Identification MSI incorrecte.' }
-              if ($Version -ceq '1.0.0' -and $family[0] -ne '{90008B86-4288-446E-8F91-A3032C32EA59}') {
-                  throw 'Code du candidat différent.'
+              $expectedCode = if ($Version -ceq '1.1.0') { '{08634B97-3C34-4E69-B619-843C21218C83}' } else { '{90008B86-4288-446E-8F91-A3032C32EA59}' }
+              if ($family[0] -ne $expectedCode) {
+                  throw 'Code produit différent.'
               }
               $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
               if ($info.ProductName -cne 'RustIfy' -or $info.ProductVersion -cne $Version -or
                   (Get-ItemPropertyValue -LiteralPath $registered -Name StartMenu) -ne 1 -or
                   (Get-ItemPropertyValue -LiteralPath "$registered\Capabilities\URLAssociations" -Name spotify) -cne 'RustIfy.x64.spotify' -or
+                  !(Test-RegisteredApp) -or !(Test-Path -LiteralPath $protocol) -or
                   !(Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Ressources, protocole ou raccourci incorrects.' }
               Write-Host "MSI $Version, produit $($family[0]), EXE $((Get-FileHash -LiteralPath $binary).Hash)"
               return $family[0]
@@ -136,23 +153,20 @@ jobs:
           $null = Register-CimIndicationEvent -SourceIdentifier $watch -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='RustIfy.exe'"
           try {
               if ($env:MODE -ceq 'upgrade') {
-                  $old = Join-Path $env:RUNNER_TEMP 'RustIfy-v0.19.6-x86_64-pc-windows-msvc.msi'
-                  Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustIfy/releases/download/v0.19.6/RustIfy-v0.19.6-x86_64-pc-windows-msvc.msi' -OutFile $old -MaximumRetryCount 2
-                  $previous = Install-Verified '0.19.6' $env:OLD_SHA
-                  foreach ($path in $files) {
-                      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
-                      if (Test-Path -LiteralPath $path) { throw 'Profil préexistant.' }
-                      [IO.File]::WriteAllText($path, ('{"fixture":"' + [guid]::NewGuid().ToString('N') + '"}'))
-                      $marks[$path] = (Get-FileHash -LiteralPath $path).Hash
-                  }
+                  $old = Join-Path $env:RUNNER_TEMP 'RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi'
+                  Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustIfy/releases/download/v1.0.0/RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi' -OutFile $old -MaximumRetryCount 2
+                  $previous = Install-Verified '1.0.0' $env:OLD_SHA
+                  New-TestProfile
               }
-              $current = Install-Verified '1.0.0' $env:MSI_SHA
+              $current = Install-Verified '1.1.0' $env:MSI_SHA
               if ($env:MODE -ceq 'upgrade') {
                   if ($current -eq $previous -or $installer.ProductState($previous) -eq 5) { throw 'Ancien MSI conservé.' }
-                  Assert-Profile
+              } else {
+                  New-TestProfile
               }
+              Assert-Profile
               $inventory = Join-Path $directory 'SHA256SUMS.txt'
-              if ((Get-FileHash -LiteralPath $inventory).Hash -ne '4eabaee0e907f617928fc0e9f562eaa3da6a0ee3f4c84d6ffcbcdc659bfae0ae') {
+              if ((Get-FileHash -LiteralPath $inventory).Hash -ne 'f5d33797d2da3302299423da80b4c1ebb8d21a8086eba507e6b6c98f01f01775') {
                   throw 'Inventaire installé inattendu.'
               }
               $rows = @(Get-Content -LiteralPath $inventory -Encoding utf8)
@@ -168,6 +182,25 @@ jobs:
               }
               Start-Sleep -Seconds 2
               Assert-Closed
+              $remove = @('/x',$current,'/qn','/norestart','REBOOT=ReallySuppress','MSIRESTARTMANAGERCONTROL=Disable')
+              $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $remove -WindowStyle Hidden -Wait -PassThru
+              if ($process.ExitCode) { throw "Échec de la désinstallation, code $($process.ExitCode)." }
+              Start-Sleep -Seconds 2
+              Assert-Closed
+              Assert-Profile
+              if (@($installer.RelatedProducts($upgrade)).Count -or $installer.ProductState($current) -eq 5 -or
+                  (Test-RegisteredApp) -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $directory)) {
+                  throw 'Installation résiduelle après désinstallation.'
+              }
+              foreach ($path in @($registered, $protocol)) {
+                  if (Test-Path -LiteralPath $path) {
+                      $keys = @(Get-Item -LiteralPath $path) + @(Get-ChildItem -LiteralPath $path -Recurse)
+                      if (@($keys | Where-Object { $_.ValueCount -ne 0 }).Count) {
+                          throw 'Enregistrement résiduel après désinstallation.'
+                      }
+                  }
+              }
+              Write-Host "Désinstallation silencieuse réussie, profil fictif conservé."
               Write-Host "Essai $env:MODE réussi, 767 fichiers vérifiés, lecteur resté fermé."
           } finally {
               Unregister-Event -SourceIdentifier $watch
