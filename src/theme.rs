@@ -51,9 +51,9 @@ impl Palette {
             text: Color32::from_rgb(0xf2, 0xf5, 0xf8),
             secondary: Color32::from_rgb(0xaa, 0xb5, 0xc2),
             dim: Color32::from_rgb(0x9f, 0xaf, 0xbe),
-            accent: Color32::from_rgb(0x92, 0xc8, 0xf6),
-            accent_hover: Color32::from_rgb(0xc8, 0xe5, 0xff),
-            on_accent: Color32::from_rgb(0x10, 0x1b, 0x25),
+            accent: Color32::from_rgb(0x1e, 0xd7, 0x60),
+            accent_hover: Color32::from_rgb(0x3b, 0xe4, 0x77),
+            on_accent: Color32::BLACK,
             danger: Color32::from_rgb(0xff, 0x9d, 0x9f),
             warning: Color32::from_rgb(0xff, 0xd1, 0x80),
             overlay: Color32::from_rgb(0x19, 0x1d, 0x23),
@@ -74,8 +74,9 @@ impl Palette {
             text: Color32::from_rgb(0x18, 0x22, 0x2c),
             secondary: Color32::from_rgb(0x50, 0x5f, 0x6f),
             dim: Color32::from_rgb(0x55, 0x64, 0x75),
-            accent: Color32::from_rgb(0x18, 0x5a, 0x8d),
-            accent_hover: Color32::from_rgb(0x11, 0x45, 0x74),
+            // Active labels also use the accent as text on pale surfaces.
+            accent: Color32::from_rgb(0x0c, 0x6b, 0x31),
+            accent_hover: Color32::from_rgb(0x0b, 0x5b, 0x2b),
             on_accent: Color32::WHITE,
             danger: Color32::from_rgb(0xa1, 0x1d, 0x34),
             warning: Color32::from_rgb(0x82, 0x48, 0x00),
@@ -1334,11 +1335,34 @@ pub(crate) mod tests {
         assert_eq!(palette.chrome(), palette.window);
         assert_eq!(palette.window, Color32::from_rgb(17, 20, 25));
         assert_eq!(palette.panel, Color32::from_rgb(25, 29, 35));
-        assert_eq!(palette.accent, Color32::from_rgb(146, 200, 246));
-        assert_eq!(palette.on_accent, Color32::from_rgb(16, 27, 37));
         palette.panel = Color32::from_rgb(25, 30, 40);
         assert_eq!(palette.chrome(), palette.panel);
         assert_eq!(Palette::light().chrome(), Palette::light().window);
+    }
+
+    #[test]
+    fn built_in_accents_keep_labels_and_buttons_readable() {
+        let luminance = |color: Color32| {
+            let linear = egui::Rgba::from(color);
+            0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+        };
+        for p in [Palette::dark(), Palette::light()] {
+            for accent in [p.accent, p.accent_hover] {
+                for other in [
+                    p.window,
+                    p.panel,
+                    p.surface,
+                    p.surface_hover,
+                    p.surface_active,
+                    p.on_accent,
+                ] {
+                    let a = luminance(accent);
+                    let b = luminance(other);
+                    let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(contrast >= 4.5, "{accent:?} on {other:?}: {contrast}");
+                }
+            }
+        }
     }
 
     /// The play disc's hover follows the palette's text (#1426): the

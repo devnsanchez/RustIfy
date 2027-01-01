@@ -612,15 +612,9 @@ fn row(app: &mut App, ui: &mut egui::Ui, left: f32, right: f32) {
                         ui.allocate_exact_size(Vec2::splat(ICON_BUTTON_SIZE), Sense::hover());
                     if ui.is_rect_visible(rect) {
                         let fill = if response.hovered() {
-                            if palette.dark {
-                                egui::Color32::from_rgb(38, 110, 205)
-                            } else {
-                                egui::Color32::from_rgb(66, 133, 244)
-                            }
-                        } else if palette.dark {
-                            egui::Color32::from_rgb(28, 92, 178)
+                            palette.surface_hover
                         } else {
-                            egui::Color32::from_rgb(41, 121, 255)
+                            palette.surface
                         };
                         ui.painter().circle_filled(rect.center(), 14.5, fill);
                         theme::paint_icon(
@@ -628,7 +622,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, left: f32, right: f32) {
                             Icon::WifiOff,
                             rect,
                             ICON_BUTTON_ICON,
-                            egui::Color32::WHITE,
+                            palette.warning,
                         );
                     }
                     response.on_hover_text(gettext(

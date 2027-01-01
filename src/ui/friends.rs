@@ -193,7 +193,7 @@ fn row(
                 // Inside the avatar's box, so the list's edge never cuts it.
                 let center = rect.right_top() + egui::vec2(-6.0, 6.0);
                 ui.painter().circle_filled(center, 6.0, palette.panel);
-                ui.painter().circle_filled(center, 4.5, LISTENING_DOT);
+                ui.painter().circle_filled(center, 4.5, palette.accent);
             }
         }
         let hint = if playing_here == Some(true) {
@@ -325,8 +325,6 @@ fn row(
     action
 }
 
-/// The blue Spotify puts on someone listening right now.
-const LISTENING_DOT: egui::Color32 = egui::Color32::from_rgb(66, 133, 244);
 /// The song, its artist and where it plays from share one style.
 fn line_font() -> egui::FontId {
     theme::regular(12.5)
