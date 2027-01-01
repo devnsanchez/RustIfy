@@ -1,4 +1,4 @@
-name: Qualification du MSI RustIfy 1.1.0
+name: Qualification du MSI RustIfy 1.1.1
 
 on:
   workflow_dispatch:
@@ -23,9 +23,9 @@ jobs:
         shell: pwsh
     env:
       MODE: ${{ matrix.mode }}
-      SOURCE_SHA: 'c768db1f5dd2fc881f6a6c8a3f1183a7cd4140c8'
-      MSI_SHA: '07366b82846c21867f81b5163b0603b0294edd74a560555d4d1c2ec884f130eb'
-      OLD_SHA: '3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589'
+      SOURCE_SHA: 'fcc2de76cc56c934941c00967c969d5a69dff6fb'
+      MSI_SHA: 'cd64487a8727c93a41a4e3b418ba929fd28b22d140e7cdb3b17bd9c3488a553e'
+      OLD_SHA: '07366b82846c21867f81b5163b0603b0294edd74a560555d4d1c2ec884f130eb'
     steps:
       - name: Vérifier la révision et le brouillon privé
         env:
@@ -44,15 +44,15 @@ jobs:
           }
           $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
           if ($LASTEXITCODE) { throw 'Brouillon inaccessible.' }
-          $draft = @($releases | Where-Object tag_name -CEQ 'v1.1.0')
-          if ($draft.Count -ne 1 -or $draft[0].id -ne 505455188 -or !$draft[0].draft -or $draft[0].prerelease -or
+          $draft = @($releases | Where-Object tag_name -CEQ 'v1.1.1')
+          if ($draft.Count -ne 1 -or $draft[0].id -ne 506545209 -or !$draft[0].draft -or $draft[0].prerelease -or
               $draft[0].target_commitish -cne $env:SOURCE_SHA -or $draft[0].assets.Count -ne 3) {
             throw 'Brouillon inattendu.'
           }
           $pins = @{
-            'RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi' = $env:MSI_SHA
-            'checksums.txt' = '9cc503b12ae2d1ba5c98836facc410926deaed5da8823e72acc0df4d5ea2f807'
-            'CONFIDENTIALITE.md' = 'ec48cb17bc4fa432a7277244685daba888042d29c7a974287008fb1fea184a6f'
+            'RustIfy-v1.1.1-x86_64-pc-windows-msvc.msi' = $env:MSI_SHA
+            'checksums.txt' = '7407402bab55d01c80171982a9ca88393ca44172a046ff703d36f8a5040a39cc'
+            'CONFIDENTIALITE.md' = 'a644e219548d08b4fa2d2d954e0c8db6ecf038dbdfaa70aa08fb6a7caaf8de0f'
           }
           foreach ($name in $pins.Keys) {
             $asset = @($draft[0].assets | Where-Object name -CEQ $name)
@@ -135,7 +135,7 @@ jobs:
               if ($family.Count -ne 1 -or $installer.ProductState($family[0]) -ne 5 -or
                   $installer.ProductInfo($family[0], 'ProductName') -cne 'RustIfy' -or
                   $installer.ProductInfo($family[0], 'VersionString') -cne $Version) { throw 'Identification MSI incorrecte.' }
-              $expectedCode = if ($Version -ceq '1.1.0') { '{08634B97-3C34-4E69-B619-843C21218C83}' } else { '{90008B86-4288-446E-8F91-A3032C32EA59}' }
+              $expectedCode = if ($Version -ceq '1.1.1') { '{2FDB59D4-C769-4CA2-BA15-AD2FC2F3E989}' } else { '{08634B97-3C34-4E69-B619-843C21218C83}' }
               if ($family[0] -ne $expectedCode) {
                   throw 'Code produit différent.'
               }
@@ -153,12 +153,12 @@ jobs:
           $null = Register-CimIndicationEvent -SourceIdentifier $watch -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='RustIfy.exe'"
           try {
               if ($env:MODE -ceq 'upgrade') {
-                  $old = Join-Path $env:RUNNER_TEMP 'RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi'
-                  Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustIfy/releases/download/v1.0.0/RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi' -OutFile $old -MaximumRetryCount 2
-                  $previous = Install-Verified '1.0.0' $env:OLD_SHA
+                  $old = Join-Path $env:RUNNER_TEMP 'RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi'
+                  Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustIfy/releases/download/v1.1.0/RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi' -OutFile $old -MaximumRetryCount 2
+                  $previous = Install-Verified '1.1.0' $env:OLD_SHA
                   New-TestProfile
               }
-              $current = Install-Verified '1.1.0' $env:MSI_SHA
+              $current = Install-Verified '1.1.1' $env:MSI_SHA
               if ($env:MODE -ceq 'upgrade') {
                   if ($current -eq $previous -or $installer.ProductState($previous) -eq 5) { throw 'Ancien MSI conservé.' }
               } else {
@@ -166,7 +166,7 @@ jobs:
               }
               Assert-Profile
               $inventory = Join-Path $directory 'SHA256SUMS.txt'
-              if ((Get-FileHash -LiteralPath $inventory).Hash -ne 'f5d33797d2da3302299423da80b4c1ebb8d21a8086eba507e6b6c98f01f01775') {
+              if ((Get-FileHash -LiteralPath $inventory).Hash -ne 'b1568a9519b0d245b339b2f06106f9962d70c85a5296a600e1675ad7d67a570d') {
                   throw 'Inventaire installé inattendu.'
               }
               $rows = @(Get-Content -LiteralPath $inventory -Encoding utf8)
